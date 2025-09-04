@@ -2,18 +2,21 @@
 ###
 # @Author: Logan.Li
 # @Date: 2022-07-30 18:03:20
- # @LastEditTime: 2025-09-05 01:21:17
+ # @LastEditTime: 2025-09-05 01:30:25
 # @Description: 安装Oracle JDK 17脚本
 ###
-# curl -s http://wuyou.run/services/oraclejdk17.sh | bash
-
+# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/oraclejdk17.sh |bash
 
 # 定义变量
 JDK_VERSION="17.0.10_7"
 JDK_DIR="/data/jdk-17"
 JDK_FILE="OpenJDK17U-jdk_x64_linux_hotspot_${JDK_VERSION//_/+}.tar.gz"
 
-
+# 检查 wget 是否支持 --show-progress 选项
+SHOW_PROGRESS_OPT=""
+if wget --help | grep -q '\--show-progress'; then
+    SHOW_PROGRESS_OPT="--show-progress"
+fi
 
 # 判断是否为中国地区
 is_china() {
@@ -40,7 +43,6 @@ select_mirror() {
         JDK_URL_BACKUP="https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse"
     fi
 }
-
 
 # 选择镜像源
 select_mirror
@@ -71,7 +73,8 @@ download_jdk() {
     local description=$2
     
     info "正在从${description}下载 JDK 17 安装包..."
-    wget -q --show-progress --timeout=30 --tries=3 "$url"
+    # 使用变量来条件性地添加选项
+    wget -q $SHOW_PROGRESS_OPT --timeout=30 --tries=3 -O "$JDK_FILE" "$url"
     return $?
 }
 
