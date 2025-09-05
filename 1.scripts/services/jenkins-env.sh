@@ -16,7 +16,7 @@ INSTALL_DIR="/opt"               # 服务安装路径
 ENV_DIR="/usr/local"             # 环境依赖路径
 
 # 版本定义
-MAVEN_VERSION="3.8.6"
+MAVEN_VERSION="3.8.9"
 NVM_VERSION="0.40.3"
 
 # 简洁输出函数
@@ -140,8 +140,8 @@ install_maven() {
         info "使用阿里云镜像源"
         maven_url="https://mirrors.aliyun.com/apache/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
     else
-        info "使用Maven中央仓库"
-        maven_url="https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VERSION}/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
+        info "使用Apache官方CDN"
+        maven_url="https://dlcdn.apache.org/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
     fi
     
     # 下载Maven
