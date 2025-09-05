@@ -2,10 +2,10 @@
 ###
 # @Author: Logan.Li
 # @Date: 2022-07-30 18:03:20
- # @LastEditTime: 2025-09-05 09:40:21
+# @LastEditTime: 2025-09-05 10:10:02
 # @Description: 安装Oracle JDK 17脚本
 ###
-# curl -s http://wuyou.run/services/oraclejdk17.sh | bash
+# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh |bash
 
 # 定义变量
 JDK_DIR="/data/jdk-17"

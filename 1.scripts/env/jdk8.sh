@@ -1,11 +1,11 @@
 #!/bin/bash
 ###
-# @Author: admin@attacker.club
+# @Author: Logan.Li
 # @Date: 2022-07-30 18:03:20
-# @LastEditTime: 2024-08-09 11:46:18
+# @LastEditTime: 2025-09-05 10:09:01
 # @Description:
 ###
-# curl  -s  http://wuyou.run/services/oraclejdk8.sh| bash
+# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk8.sh| bash
 
 # 检查是否已安装
 if [ -d /usr/local/jdk1.8* ]; then

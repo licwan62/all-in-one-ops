@@ -5,7 +5,7 @@
 # @LastEditTime: 2024-08-09 11:45:38
 # @Description:
 ###
-# curl  -s  http://wuyou.run/services/oraclejdk11.sh| bash
+# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk11.sh| bash
 
 # 检查是否已安装在 /usr/local/jdk-11 目录
 if [ -d /usr/local/jdk-11 ]; then

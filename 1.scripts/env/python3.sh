@@ -4,10 +4,10 @@
 # @Gitee: https://gitee.com/attacker
 # @email: admin@attacker.club
 # @Date: 2022-11-10 14:19:49
- # @LastEditTime: 2025-09-05 01:18:04
+# @LastEditTime: 2025-09-05 10:07:20
 # @Description:
 ###
-# curl  -s http://wuyou.run/services/python3.sh |bash
+# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env |bash
 
 # 判断是否为中国地区
 is_china() {
