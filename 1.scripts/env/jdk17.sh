@@ -81,15 +81,15 @@ select_mirror
 
 # 输出彩色信息函数
 info() {
-    echo -e "\033[32m[INFO] $1\033[0m"
+    echo -e "\033[32m[INFO]\033[0m $1"
 }
 
 warn() {
-    echo -e "\033[33m[WARN] $1\033[0m"
+    echo -e "\033[33m[WARN]\033[0m $1"
 }
 
 error() {
-    echo -e "\033[31m[ERROR] $1\033[0m"
+    echo -e "\033[31m[ERROR]\033[0m $1"
 }
 
 # 检查是否已安装

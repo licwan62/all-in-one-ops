@@ -6,14 +6,14 @@
 ## 配置文件
 
 ### 1. jenkins.conf
-- **用途**: Jenkins CI/CD服务的Nginx代理
-- **默认端口**: 8080 (后端) -> 443 (前端HTTPS)
-- **功能**: SSL终止、负载均衡、WebSocket支持
+- **用途**: Jenkins CI/CD服务的Nginx HTTP代理
+- **默认端口**: 8080 (后端) -> 80 (前端HTTP)
+- **功能**: 负载均衡、WebSocket支持、静态资源缓存
 
 ### 2. nacos.conf  
-- **用途**: Nacos配置中心的Nginx代理
-- **默认端口**: 8848 (后端) -> 443 (前端HTTPS)
-- **功能**: SSL终止、API代理、静态资源缓存
+- **用途**: Nacos配置中心的Nginx HTTP代理
+- **默认端口**: 8848 (后端) -> 80 (前端HTTP)
+- **功能**: API代理、静态资源缓存、健康检查
 
 ## 部署步骤
 
