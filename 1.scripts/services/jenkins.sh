@@ -2,8 +2,9 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-05 10:26:09
-# @LastEditTime: 2025-09-05 10:26:09
+# @LastEditTime: 2025-09-05 13:43:36
 # @Description: Jenkins CI/CD服务安装脚本
+# @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux 2/Amazon Linux 2023/Debian/Ubuntu
 ###
 # curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/services/jenkins.sh | bash
 
@@ -99,12 +100,21 @@ service_action() {
 
 # 检查系统类型
 check_system() {
-    if [[ -f /etc/redhat-release ]]; then
+    # 检查 Amazon Linux (基于 RHEL)
+    if [[ -f /etc/os-release ]] && grep -q "Amazon Linux" /etc/os-release; then
         echo "rhel"
+    # 检查 RHEL/CentOS/Rocky/AlmaLinux
+    elif [[ -f /etc/redhat-release ]]; then
+        echo "rhel"
+    # 检查 Debian/Ubuntu
     elif [[ -f /etc/debian_version ]]; then
         echo "debian"
     else
         error "不支持的操作系统"
+        info "当前系统信息:"
+        if [[ -f /etc/os-release ]]; then
+            cat /etc/os-release
+        fi
         exit 1
     fi
 }
@@ -116,8 +126,15 @@ setup_jenkins_repo() {
     info "配置Jenkins官方仓库..."
     
     if [[ "$system_type" == "rhel" ]]; then
-        # RHEL/CentOS系统
-        info "配置RHEL/CentOS Jenkins仓库"
+        # RHEL/CentOS/Amazon Linux系统
+        info "配置RHEL/CentOS/Amazon Linux Jenkins仓库"
+        
+        # 确保wget可用
+        if ! command -v wget &> /dev/null; then
+            info "安装wget..."
+            yum install -y wget
+        fi
+        
         wget -O /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/redhat-stable/jenkins.repo
         rpm --import https://pkg.jenkins.io/redhat-stable/jenkins.io-2023.key
         success "Jenkins仓库配置完成"
@@ -138,7 +155,7 @@ install_jenkins() {
     info "开始安装Jenkins..."
     
     if [[ "$system_type" == "rhel" ]]; then
-        # RHEL/CentOS系统
+        # RHEL/CentOS/Amazon Linux系统
         yum install -y fontconfig jenkins
     elif [[ "$system_type" == "debian" ]]; then
         # Debian/Ubuntu系统
@@ -159,7 +176,7 @@ configure_jenkins() {
     local system_type=$(check_system)
     
     if [[ "$system_type" == "rhel" ]]; then
-        # RHEL/CentOS系统配置
+        # RHEL/CentOS/Amazon Linux系统配置
         if [[ -f /etc/sysconfig/jenkins ]]; then
             info "配置Jenkins以root用户运行..."
             # 修改Jenkins运行用户为root
@@ -167,7 +184,7 @@ configure_jenkins() {
             sed -i 's/JENKINS_GROUP="jenkins"/JENKINS_GROUP="root"/' /etc/sysconfig/jenkins
             # 配置Jenkins端口（可选）
             # sed -i 's/JENKINS_PORT="8080"/JENKINS_PORT="9000"/' /etc/sysconfig/jenkins
-            success "RHEL/CentOS Jenkins配置完成"
+            success "RHEL/CentOS/Amazon Linux Jenkins配置完成"
         fi
     elif [[ "$system_type" == "debian" ]]; then
         # Debian/Ubuntu系统配置
