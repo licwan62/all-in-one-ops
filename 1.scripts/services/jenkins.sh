@@ -273,6 +273,27 @@ main() {
         info ""
         info "开始安装JDK17，请耐心等待..."
         install_dependency "JDK17" "java" "https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh"
+        
+        # 重新加载环境变量，确保java命令可用
+        info "重新加载环境变量..."
+        source /etc/profile
+        
+        # 验证Java是否可用
+        if command -v java &> /dev/null; then
+            local java_version=$(java -version 2>&1 | head -n1)
+            success "Java 环境变量加载成功: $java_version"
+        else
+            warn "Java 命令仍不可用，尝试直接使用JDK路径..."
+            # 如果环境变量还没生效，直接使用JDK路径
+            if [[ -x /data/jdk-17/bin/java ]]; then
+                export JAVA_HOME=/data/jdk-17
+                export PATH=$JAVA_HOME/bin:$PATH
+                success "使用直接路径设置Java环境"
+            else
+                error "Java 安装失败，无法继续安装Jenkins"
+                exit 1
+            fi
+        fi
     fi
     
     # 检查Jenkins是否已安装
