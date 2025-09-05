@@ -34,13 +34,11 @@ fi
 # 判断是否为中国地区
 is_china() {
     if command -v curl &> /dev/null; then
+        # 优先使用IP地理位置检测
         local country=$(curl -sSL --connect-timeout 3 https://ipinfo.io/country 2>/dev/null | tr -d '\n\r ')
-        if [ "$country" = "CN" ]; then
-            return 0
-        fi
+        info "检测到当前地区: $country"
         
-        # 检查是否能访问中国特有服务
-        if curl -sSL --connect-timeout 3 https://www.baidu.com &> /dev/null; then
+        if [ "$country" = "CN" ]; then
             return 0
         fi
     fi
@@ -139,11 +137,11 @@ install_maven() {
     # 选择下载源
     local maven_url
     if is_china; then
-        info "检测在中国地区，使用阿里云镜像源"
+        info "使用阿里云镜像源"
         maven_url="https://mirrors.aliyun.com/apache/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
     else
-        info "检测不在中国地区，使用Apache官方源"
-        maven_url="https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
+        info "使用Apache官方源"
+        maven_url="https://dlcdn.apache.org/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
     fi
     
     # 下载Maven
@@ -202,10 +200,10 @@ install_nodejs() {
     # 选择下载源
     local nvm_url
     if is_china; then
-        info "检测在中国地区，使用GitHub镜像源"
+        info "使用GitHub镜像源"
         nvm_url="https://ghproxy.com/https://github.com/nvm-sh/nvm/archive/refs/tags/v${NVM_VERSION}.tar.gz"
     else
-        info "检测不在中国地区，使用GitHub官方源"
+        info "使用GitHub官方源"
         nvm_url="https://github.com/nvm-sh/nvm/archive/refs/tags/v${NVM_VERSION}.tar.gz"
     fi
     
