@@ -13,6 +13,19 @@ JDK_DIR="/data/jdk-17"
 # 简化wget选项，移除可能不兼容的--show-progress
 # 某些Amazon Linux版本的wget不支持--show-progress选项
 
+# 输出彩色信息函数（需要在其他函数之前定义）
+info() {
+    echo -e "\033[32m[INFO]\033[0m $1"
+}
+
+warn() {
+    echo -e "\033[33m[WARN]\033[0m $1"
+}
+
+error() {
+    echo -e "\033[31m[ERROR]\033[0m $1"
+}
+
 # 判断是否为中国地区
 is_china() {
     # 优先使用IP地理位置检测
@@ -75,19 +88,6 @@ select_mirror() {
 
 # 选择镜像源
 select_mirror
-
-# 输出彩色信息函数
-info() {
-    echo -e "\033[32m[INFO]\033[0m $1"
-}
-
-warn() {
-    echo -e "\033[33m[WARN]\033[0m $1"
-}
-
-error() {
-    echo -e "\033[31m[ERROR]\033[0m $1"
-}
 
 # 检查是否已安装
 if [ -d "$JDK_DIR" ] && [ -x "$JDK_DIR/bin/java" ]; then
