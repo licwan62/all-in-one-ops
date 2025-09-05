@@ -272,7 +272,7 @@ main() {
         info "4. 验证安装结果"
         info ""
         info "开始安装JDK17，请耐心等待..."
-        install_dependency "JDK17" "java" "https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17-simple.sh"
+        install_dependency "JDK17" "java" "https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh"
         
         # 重新加载环境变量，确保java命令可用
         info "重新加载环境变量..."
