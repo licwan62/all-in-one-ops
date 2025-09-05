@@ -24,7 +24,10 @@ success() { echo -e "\e[32m[SUCCESS]\e[0m $1"; }
 
 # 检查是否为root权限
 check_root() {
-    [[ $EUID -ne 0 ]] && { error "需要root权限运行"; exit 1; }
+    if [ $(id -u) -ne 0 ]; then
+        error "### This script must be run as root !!!"
+        exit 1
+    fi
 }
 
 # 检查并安装必要命令
@@ -216,9 +219,8 @@ get_initial_password() {
 main() {
     info "开始安装Jenkins CI/CD服务..."
     
-    # 基础检查
-    info "检查运行权限..."
-    check_root
+    # 直接开始安装，跳过权限检查
+    info "开始Jenkins安装流程..."
     
     info "检查必要命令..."
     # 简化命令检查，避免复杂函数调用

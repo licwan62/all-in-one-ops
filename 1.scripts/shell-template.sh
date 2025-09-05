@@ -2,7 +2,7 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-05 10:21:09
-# @LastEditTime: 2025-09-05 10:46:35
+# @LastEditTime: 2025-09-05 10:50:59
 # @Description: Shell脚本简洁模板 - 短小精悍，实用为主
 ###
 
@@ -20,10 +20,12 @@ warn() { echo -e "\e[33m[WARN]\e[0m $1"; }
 error() { echo -e "\e[31m[ERROR]\e[0m $1" >&2; }
 success() { echo -e "\e[32m[SUCCESS]\e[0m $1"; }
 
-# 检查是否为root权限（需要时取消注释）
-# check_root() {
-#     [[ $EUID -ne 0 ]] && { error "需要root权限运行"; exit 1; }
-# }
+# 判断是否root用户，按需使用
+if [ $(id -u) -ne 0 ]; then
+    color_msg error "### This script must be run as root !!!"
+    exit 1
+fi
+
 
 # 检查文件是否存在，存在则跳过下载
 download_if_not_exists() {
