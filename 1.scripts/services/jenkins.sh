@@ -27,12 +27,32 @@ check_root() {
     [[ $EUID -ne 0 ]] && { error "需要root权限运行"; exit 1; }
 }
 
-# 检查命令是否存在
-check_command() {
+# 检查并安装必要命令
+check_and_install_command() {
     local cmd="$1"
+    local package="$2"
+    
+    info "检查命令: $cmd"
     if ! command -v "$cmd" &> /dev/null; then
-        error "缺少命令: $cmd"
-        return 1
+        warn "命令 $cmd 未安装，正在安装 $package..."
+        if command -v yum &> /dev/null; then
+            yum install -y "$package"
+        elif command -v apt-get &> /dev/null; then
+            apt-get update && apt-get install -y "$package"
+        else
+            error "无法确定包管理器，请手动安装: $package"
+            return 1
+        fi
+        
+        # 再次检查
+        if ! command -v "$cmd" &> /dev/null; then
+            error "安装 $package 失败"
+            return 1
+        else
+            success "成功安装并验证: $cmd"
+        fi
+    else
+        success "命令检查通过: $cmd"
     fi
 }
 
@@ -201,8 +221,8 @@ main() {
     check_root
     
     info "检查必要命令..."
-    check_command "curl"
-    check_command "systemctl"
+    check_and_install_command "curl" "curl"
+    check_and_install_command "systemctl" "systemd"
     
     info "检查系统类型..."
     local system_type=$(check_system)
