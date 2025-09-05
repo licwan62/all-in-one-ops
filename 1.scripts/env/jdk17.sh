@@ -2,15 +2,13 @@
 ###
 # @Author: Logan.Li
 # @Date: 2022-07-30 18:03:20
- # @LastEditTime: 2025-09-05 09:29:46
+ # @LastEditTime: 2025-09-05 09:40:21
 # @Description: 安装Oracle JDK 17脚本
 ###
 # curl -s http://wuyou.run/services/oraclejdk17.sh | bash
 
 # 定义变量
-JDK_VERSION="17.0.16_8"
 JDK_DIR="/data/jdk-17"
-JDK_FILE="OpenJDK17U-jdk_x64_linux_hotspot_${JDK_VERSION//_/+}.tar.gz"
 
 # 检查 wget 是否支持 --show-progress 选项
 SHOW_PROGRESS_OPT=""
@@ -38,21 +36,15 @@ is_china() {
 # 根据地区选择镜像源
 select_mirror() {
     if is_china; then
-        echo "检测在中国地区，将使用国内镜像源。"
+        echo "检测在中国地区，将使用华为云镜像源。"
         # 使用华为云镜像源
-        JDK_URL="https://repo.huaweicloud.com/openjdk/${JDK_VERSION//_/+}/${JDK_FILE}"
-        # 备用镜像源：阿里云
-        JDK_URL_BACKUP="https://mirrors.aliyun.com/openjdk/${JDK_VERSION//_/+}/${JDK_FILE}"
-        # 第二备用镜像源：清华大学镜像站
-        JDK_URL_BACKUP2="https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/${JDK_FILE}"
+        JDK_URL="https://repo.huaweicloud.com/openjdk/17/openjdk-17_linux-x64_bin.tar.gz"
+        JDK_FILE="openjdk-17_linux-x64_bin.tar.gz"
     else
         echo "检测不在中国地区，将使用官方镜像源。"
         # 使用官方 GitHub 源
-        JDK_URL="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-${JDK_VERSION//_/+}/${JDK_FILE}"
-        # 备用镜像源：Eclipse Adoptium 官方镜像
-        JDK_URL_BACKUP="https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse"
-        # 第二备用镜像源：官方CDN
-        JDK_URL_BACKUP2="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-${JDK_VERSION//_/+}/${JDK_FILE}"
+        JDK_URL="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.10+7/OpenJDK17U-jdk_x64_linux_hotspot_17.0.10_7.tar.gz"
+        JDK_FILE="OpenJDK17U-jdk_x64_linux_hotspot_17.0.10_7.tar.gz"
     fi
 }
 
@@ -105,47 +97,17 @@ download_jdk() {
 if [ ! -f "$JDK_FILE" ]; then
     info "开始下载 JDK 17 安装包..."
     
-    # 尝试主镜像源
+    # 下载JDK
     if is_china; then
         download_jdk "$JDK_URL" "华为云镜像源"
     else
         download_jdk "$JDK_URL" "官方GitHub源"
     fi
     
-    # 如果主镜像源下载失败，尝试第一备用镜像源
-    if [ $? -ne 0 ] && [ -n "$JDK_URL_BACKUP" ]; then
-        info "主镜像源下载失败，尝试第一备用镜像源..."
-        
-        if is_china; then
-            download_jdk "$JDK_URL_BACKUP" "阿里云镜像源"
-        else
-            download_jdk "$JDK_URL_BACKUP" "Eclipse Adoptium官方镜像"
-        fi
-    fi
-    
-    # 如果第一备用源也失败，尝试第二备用镜像源
-    if [ $? -ne 0 ] && [ -n "$JDK_URL_BACKUP2" ]; then
-        info "第一备用镜像源下载失败，尝试第二备用镜像源..."
-        
-        if is_china; then
-            download_jdk "$JDK_URL_BACKUP2" "清华大学镜像源"
-        else
-            download_jdk "$JDK_URL_BACKUP2" "GitHub CDN镜像"
-        fi
-    fi
-    
-    # 如果所有源都失败，退出安装
+    # 如果下载失败，退出安装
     if [ $? -ne 0 ]; then
-        error "所有镜像源下载均失败，请检查网络连接或手动下载安装包"
-        error "您可以尝试手动下载:"
-        if is_china; then
-            error "华为云: $JDK_URL"
-            error "阿里云: $JDK_URL_BACKUP"
-            error "清华镜像: $JDK_URL_BACKUP2"
-        else
-            error "GitHub: $JDK_URL"
-            error "Adoptium: $JDK_URL_BACKUP"
-        fi
+        error "下载失败，请检查网络连接或手动下载安装包"
+        error "您可以尝试手动下载: $JDK_URL"
         error "下载后请将文件放置在 $JDK_DIR/$JDK_FILE 并重新运行脚本"
         exit 1
     fi
