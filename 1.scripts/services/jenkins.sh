@@ -9,6 +9,7 @@
 
 # 基础设置
 set -e  # 遇到错误立即退出
+# set -x  # 调试模式，取消注释可查看详细执行过程
 
 # 路径定义
 DOWNLOAD_DIR="/usr/local/src"    # 下载包存放路径
@@ -48,7 +49,15 @@ install_dependency() {
     fi
     
     warn "$name 未安装，开始安装..."
-    curl -s "$install_url" | bash
+    info "下载安装脚本: $install_url"
+    
+    # 添加超时和错误处理
+    if curl -m 30 -s "$install_url" | bash; then
+        success "$name 安装完成"
+    else
+        error "$name 安装失败，请检查网络连接"
+        return 1
+    fi
 }
 
 # 服务管理
@@ -188,12 +197,34 @@ main() {
     info "开始安装Jenkins CI/CD服务..."
     
     # 基础检查
+    info "检查运行权限..."
     check_root
+    
+    info "检查必要命令..."
     check_command "curl"
     check_command "systemctl"
     
+    info "检查系统类型..."
+    local system_type=$(check_system)
+    info "检测到系统类型: $system_type"
+    
     # 检查并安装Java依赖
-    install_dependency "JDK17" "java" "https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh"
+    info "开始检查Java依赖..."
+    if command -v java &> /dev/null; then
+        local java_version=$(java -version 2>&1 | head -n1)
+        success "Java 已安装: $java_version"
+        info "跳过JDK安装，继续Jenkins安装..."
+    else
+        warn "Java 未安装，需要安装JDK17..."
+        info "JDK17安装过程包括："
+        info "1. 检测网络环境和镜像源"
+        info "2. 下载JDK17安装包（约200MB，显示进度条）"
+        info "3. 解压和配置环境变量"
+        info "4. 验证安装结果"
+        info ""
+        info "开始安装JDK17，请耐心等待..."
+        install_dependency "JDK17" "java" "https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh"
+    fi
     
     # 检查Jenkins是否已安装
     if systemctl is-active --quiet jenkins 2>/dev/null; then

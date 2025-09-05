@@ -2,7 +2,7 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-05 10:21:09
-# @LastEditTime: 2025-09-05 10:21:09
+# @LastEditTime: 2025-09-05 10:46:35
 # @Description: Shell脚本简洁模板 - 短小精悍，实用为主
 ###
 
@@ -71,65 +71,17 @@ install_dependency() {
     curl -s "$install_url" | bash
 }
 
-# 服务管理（简化版）
-service_action() {
-    local action="$1"
-    local service="$2"
-    
-    info "执行: systemctl $action $service"
-    if systemctl "$action" "$service"; then
-        success "服务操作成功: $action $service"
-    else
-        error "服务操作失败: $action $service"
-        return 1
-    fi
-}
-
-# 主函数
-main() {
-    info "脚本开始执行..."
-    
-    # 基础检查（根据需要启用）
-    # check_root
-    # check_command "curl"
-    # check_command "systemctl"
-    
-    # ========================================
-    # 在这里添加具体安装逻辑
-    # ========================================
-    
-    # 示例1: 安装JDK环境
-    # install_dependency "JDK17" "java" "https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh"
-    
-    # 示例2: 下载安装包
-    # download_if_not_exists "https://example.com/redis.tar.gz" "$DOWNLOAD_DIR/redis.tar.gz"
-    
-    # 示例3: 解压到指定目录
-    # tar -xzf "$DOWNLOAD_DIR/redis.tar.gz" -C "$INSTALL_DIR/"
-    
-    # 示例4: 服务管理
-    # service_action "start" "redis"
-    # service_action "enable" "redis"
-    
-    success "所有操作完成！"
-}
-
-# ============================================================================
-# 使用说明
-# ============================================================================
-# 
-# 路径规范:
-# - 下载包: /usr/local/src/
-# - 服务安装: /opt/
-# - 环境依赖: /usr/local/
-#
-# 使用方法:
-# 1. 复制模板，修改@Description
-# 2. 在main()函数中添加具体逻辑
-# 3. 根据需要启用检查函数
-# 4. 执行脚本测试
-#
-# ============================================================================
-
-# 执行主函数
-main "$@"
+# 安装打印可以参考类似
+[INFO] 开始检查Java依赖...
+[WARN] Java 未安装，需要安装JDK17...
+[INFO] JDK17安装过程包括：
+[INFO] 1. 检测网络环境和镜像源
+[INFO] 2. 下载JDK17安装包（约200MB，显示进度条）
+[INFO] 3. 解压和配置环境变量
+[INFO] 4. 验证安装结果
+[INFO] 
+[INFO] 开始安装JDK17，请耐心等待...
+[INFO] 下载安装脚本: https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh
+[INFO] 检测在中国地区，将使用华为云镜像源。
+[INFO] 创建安装目录 /data/jdk-17
+[INFO] 开始下载 JDK 17 安装包...

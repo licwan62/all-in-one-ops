@@ -82,8 +82,12 @@ download_jdk() {
     local description=$2
     
     info "正在从${description}下载 JDK 17 安装包..."
-    # 使用变量来条件性地添加选项
-    if wget -q $SHOW_PROGRESS_OPT --timeout=30 --tries=3 -O "$JDK_FILE" "$url"; then
+    info "下载地址: $url"
+    info "目标文件: $JDK_FILE"
+    info "文件大小约200MB，请耐心等待..."
+    
+    # 使用wget显示进度条
+    if wget --progress=bar:force $SHOW_PROGRESS_OPT --timeout=60 --tries=3 -O "$JDK_FILE" "$url"; then
         info "从${description}下载成功"
         return 0
     else
