@@ -20,7 +20,7 @@ warn() { echo -e "\e[33m[WARN]\e[0m $1"; }
 error() { echo -e "\e[31m[ERROR]\e[0m $1" >&2; }
 success() { echo -e "\e[32m[SUCCESS]\e[0m $1"; }
 
-# 判断是否root用户，按需使用
+# 判断是否root用户
 if [ $(id -u) -ne 0 ]; then
     color_msg error "### This script must be run as root !!!"
     exit 1
