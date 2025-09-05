@@ -10,11 +10,8 @@
 # 定义变量
 JDK_DIR="/data/jdk-17"
 
-# 检查 wget 是否支持 --show-progress 选项
-SHOW_PROGRESS_OPT=""
-if wget --help | grep -q '\--show-progress'; then
-    SHOW_PROGRESS_OPT="--show-progress"
-fi
+# 简化wget选项，移除可能不兼容的--show-progress
+# 某些Amazon Linux版本的wget不支持--show-progress选项
 
 # 判断是否为中国地区
 is_china() {
@@ -114,8 +111,8 @@ download_jdk() {
     info "目标文件: $JDK_FILE"
     info "文件大小约200MB，请耐心等待..."
     
-    # 使用wget显示进度条
-    if wget --progress=bar:force $SHOW_PROGRESS_OPT --timeout=60 --tries=3 -O "$JDK_FILE" "$url"; then
+    # 使用简化的wget命令，确保Amazon Linux兼容性
+    if wget --timeout=60 --tries=3 -O "$JDK_FILE" "$url"; then
         info "从${description}下载成功"
         return 0
     else
