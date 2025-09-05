@@ -221,8 +221,18 @@ main() {
     check_root
     
     info "检查必要命令..."
-    check_and_install_command "curl" "curl"
-    check_and_install_command "systemctl" "systemd"
+    # 简化命令检查，避免复杂函数调用
+    if ! command -v curl &> /dev/null; then
+        warn "安装curl..."
+        yum install -y curl
+    fi
+    success "curl命令可用"
+    
+    if ! command -v systemctl &> /dev/null; then
+        error "systemctl不可用，请检查systemd"
+        exit 1
+    fi
+    success "systemctl命令可用"
     
     info "检查系统类型..."
     local system_type=$(check_system)
