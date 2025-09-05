@@ -18,34 +18,62 @@ fi
 
 # 判断是否为中国地区
 is_china() {
-    # 尝试多种方式检测中国地区
+    # 优先使用IP地理位置检测
     if command -v curl &> /dev/null; then
-        if curl -sSL --connect-timeout 5 https://ipapi.co/country/ | grep -q "CN"; then
+        # 尝试多个IP检测服务
+        local country=""
+        
+        # 方法1: ipapi.co
+        country=$(curl -sSL --connect-timeout 3 https://ipapi.co/country/ 2>/dev/null | tr -d '\n\r ')
+        if [ "$country" = "CN" ]; then
             return 0
+        fi
+        
+        # 方法2: ipinfo.io
+        country=$(curl -sSL --connect-timeout 3 https://ipinfo.io/country 2>/dev/null | tr -d '\n\r ')
+        if [ "$country" = "CN" ]; then
+            return 0
+        fi
+        
+        # 方法3: 检查是否能访问中国特有服务
+        if curl -sSL --connect-timeout 3 https://www.baidu.com &> /dev/null; then
+            # 进一步验证：检查是否真的在中国（而不是海外能访问百度）
+            local ip_region=$(curl -sSL --connect-timeout 3 "https://ipapi.co/json/" 2>/dev/null | grep -o '"country_code":"[^"]*"' | cut -d'"' -f4)
+            if [ "$ip_region" = "CN" ]; then
+                return 0
+            fi
         fi
     fi
     
-    # 如果curl检测失败，尝试使用ping检测
-    if ping -c 1 -W 3 mirrors.aliyun.com &> /dev/null; then
-        return 0
-    fi
-    
+    # 如果所有检测都失败，默认使用官方源（更安全）
     return 1
 }
 
 # 根据地区选择镜像源
 select_mirror() {
+    # 获取当前IP信息用于调试
+    local current_ip=""
+    local current_country=""
+    
+    if command -v curl &> /dev/null; then
+        current_ip=$(curl -sSL --connect-timeout 3 https://ipinfo.io/ip 2>/dev/null)
+        current_country=$(curl -sSL --connect-timeout 3 https://ipinfo.io/country 2>/dev/null | tr -d '\n\r ')
+        info "当前IP: $current_ip, 检测到的国家: $current_country"
+    fi
+    
     if is_china; then
-        echo "检测在中国地区，将使用华为云镜像源。"
+        info "检测在中国地区，将使用华为云镜像源"
         # 使用华为云镜像源
         JDK_URL="https://repo.huaweicloud.com/openjdk/17/openjdk-17_linux-x64_bin.tar.gz"
         JDK_FILE="openjdk-17_linux-x64_bin.tar.gz"
     else
-        echo "检测不在中国地区，将使用官方镜像源。"
+        info "检测不在中国地区，将使用官方GitHub镜像源"
         # 使用官方 GitHub 源
         JDK_URL="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.10+7/OpenJDK17U-jdk_x64_linux_hotspot_17.0.10_7.tar.gz"
         JDK_FILE="OpenJDK17U-jdk_x64_linux_hotspot_17.0.10_7.tar.gz"
     fi
+    
+    info "选择的下载源: $JDK_URL"
 }
 
 # 选择镜像源
