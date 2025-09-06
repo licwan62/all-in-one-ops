@@ -1,0 +1,9 @@
+# AWS 费用查询依赖
+boto3>=1.26.0
+
+# 阿里云费用查询依赖
+alibabacloud-bssopenapi20171214>=1.0.0
+alibabacloud-tea-openapi>=0.3.0
+
+# HTTP 请求库
+requests
