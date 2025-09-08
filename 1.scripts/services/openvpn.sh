@@ -232,7 +232,8 @@ auth-user-pass-verify /etc/openvpn/checkpwd.sh via-env
 
 ifconfig-pool-persist ipp.txt 
 server 10.8.0.0 255.255.255.0  # VPN客户端网段
-#push "dhcp-option DNS 223.5.5.5"  # 下发dns
+push "dhcp-option DNS 223.5.5.5"   # 下发阿里DNS
+push "dhcp-option DNS 8.8.8.8"     # 下发Google DNS作为备用
 
 # 下发路由配置
 push "redirect-gateway def1"  # 下发默认路由（注释掉，避免所有流量走VPN）
