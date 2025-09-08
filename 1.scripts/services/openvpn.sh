@@ -508,6 +508,10 @@ update_server_route() {
             # 根据CIDR计算子网掩码
             local network_mask
             case "$cidr" in
+                20) network_mask="255.255.240.0" ;;
+                21) network_mask="255.255.248.0" ;;
+                22) network_mask="255.255.252.0" ;;
+                23) network_mask="255.255.254.0" ;;
                 24) network_mask="255.255.255.0" ;;
                 16) network_mask="255.255.0.0" ;;
                 8)  network_mask="255.0.0.0" ;;
@@ -527,12 +531,58 @@ update_server_route() {
         warn "未检测到内网网段，使用默认注释配置"
     fi
     
-    # 替换配置文件中的占位符（需要转义特殊字符）
-    local escaped_config=$(echo "$route_config" | sed 's/[\/&]/\\&/g')
-    sed -i "s/SERVER_ROUTE_PLACEHOLDER/$escaped_config/" /etc/openvpn/server.conf
+    # 使用更安全的替换方法
+    if grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
+        # 创建临时文件进行替换
+        local temp_file=$(mktemp)
+        awk -v replacement="$route_config" '{gsub(/SERVER_ROUTE_PLACEHOLDER/, replacement); print}' /etc/openvpn/server.conf > "$temp_file"
+        mv "$temp_file" /etc/openvpn/server.conf
+        success "路由配置已更新到server.conf"
+    else
+        warn "未找到SERVER_ROUTE_PLACEHOLDER占位符"
+    fi
 }
 
 update_server_route
+
+# 手动修复配置文件中的占位符
+manual_fix_placeholder() {
+    info "手动修复配置文件占位符..."
+    
+    # 直接检查并修复配置文件
+    if [ -f /etc/openvpn/server.conf ]; then
+        if grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
+            error "发现未替换的占位符，正在手动修复..."
+            
+            # 生成替换内容
+            if [[ -n "$SERVER_NETWORK" ]]; then
+                local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
+                local replacement="push \"route ${network_prefix}.0 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由"
+            else
+                local replacement="#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由"
+            fi
+            
+            # 直接替换
+            sed -i "s|SERVER_ROUTE_PLACEHOLDER|$replacement|g" /etc/openvpn/server.conf
+            
+            # 验证替换结果
+            if ! grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
+                success "占位符已成功替换"
+            else
+                error "占位符替换失败，手动编辑配置文件"
+                # 显示配置文件内容供调试
+                info "当前配置文件内容："
+                grep -n "SERVER_ROUTE_PLACEHOLDER\|push.*route" /etc/openvpn/server.conf || true
+            fi
+        else
+            success "配置文件中无占位符"
+        fi
+    else
+        error "配置文件不存在: /etc/openvpn/server.conf"
+    fi
+}
+
+manual_fix_placeholder
 
 # 验证配置文件并重启服务
 verify_and_restart() {
