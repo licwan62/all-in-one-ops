@@ -375,28 +375,117 @@ get_server_ip
 get_server_network() {
     info "获取服务器内网网段..."
     
-    # 获取默认路由接口
-    local default_interface=$(ip route | grep default | head -1 | awk '{print $5}')
-    
-    if [[ -n "$default_interface" ]]; then
-        # 获取该接口的网段
-        SERVER_NETWORK=$(ip route | grep "$default_interface" | grep -E '192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.' | head -1 | awk '{print $1}' | grep -v '/32')
+    # 方案1：使用route命令获取网段（传统Linux系统）
+    if command -v route &> /dev/null; then
+        SERVER_NETWORK=$(route -n 2>/dev/null | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | grep -v '0\.0\.0\.0' | head -1 | awk '{print $1"/"$3}')
         
+        # 将子网掩码转换为CIDR格式
         if [[ -n "$SERVER_NETWORK" ]]; then
-            success "检测到服务器内网网段: $SERVER_NETWORK"
+            local network_addr=$(echo $SERVER_NETWORK | cut -d'/' -f1)
+            local netmask=$(echo $SERVER_NETWORK | cut -d'/' -f2)
+            
+            # 转换子网掩码为CIDR
+            case "$netmask" in
+                "255.255.255.0") SERVER_NETWORK="$network_addr/24" ;;
+                "255.255.254.0") SERVER_NETWORK="$network_addr/23" ;;
+                "255.255.252.0") SERVER_NETWORK="$network_addr/22" ;;
+                "255.255.248.0") SERVER_NETWORK="$network_addr/21" ;;
+                "255.255.240.0") SERVER_NETWORK="$network_addr/20" ;;
+                "255.255.0.0")   SERVER_NETWORK="$network_addr/16" ;;
+                "255.0.0.0")     SERVER_NETWORK="$network_addr/8" ;;
+                *) SERVER_NETWORK="$network_addr/24" ;;  # 默认/24
+            esac
+            
+            success "检测到服务器内网网段(route): $SERVER_NETWORK"
             return 0
         fi
     fi
     
-    # 备用方案：通过ip addr获取
-    SERVER_NETWORK=$(ip addr show | grep -E 'inet (192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1 | awk '{print $2}' | cut -d'/' -f1)
+    # 方案2：使用ip route命令（现代Linux系统）
+    if command -v ip &> /dev/null; then
+        # 获取默认路由接口
+        local default_interface=$(ip route show default 2>/dev/null | head -1 | awk '{print $5}')
+        
+        if [[ -n "$default_interface" ]]; then
+            SERVER_NETWORK=$(ip route show dev "$default_interface" 2>/dev/null | grep -E '192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.' | head -1 | awk '{print $1}' | grep -v '/32')
+            
+            if [[ -n "$SERVER_NETWORK" ]]; then
+                success "检测到服务器内网网段(ip route): $SERVER_NETWORK"
+                return 0
+            fi
+        fi
+        
+        # 备用：直接从路由表获取
+        SERVER_NETWORK=$(ip route show 2>/dev/null | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | grep -v 'default' | head -1 | awk '{print $1}')
+        
+        if [[ -n "$SERVER_NETWORK" ]]; then
+            success "检测到服务器内网网段(ip route table): $SERVER_NETWORK"
+            return 0
+        fi
+    fi
     
-    if [[ -n "$SERVER_NETWORK" ]]; then
-        # 转换为网段格式
-        local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
-        SERVER_NETWORK="${network_prefix}.0/24"
-        success "检测到服务器内网网段: $SERVER_NETWORK"
-        return 0
+    # 方案3：使用netstat命令（兼容性方案）
+    if command -v netstat &> /dev/null; then
+        SERVER_NETWORK=$(netstat -rn 2>/dev/null | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1 | awk '{print $1"/"$3}')
+        
+        if [[ -n "$SERVER_NETWORK" ]]; then
+            local network_addr=$(echo $SERVER_NETWORK | cut -d'/' -f1)
+            local netmask=$(echo $SERVER_NETWORK | cut -d'/' -f2)
+            
+            # 转换子网掩码为CIDR
+            case "$netmask" in
+                "255.255.255.0") SERVER_NETWORK="$network_addr/24" ;;
+                "255.255.254.0") SERVER_NETWORK="$network_addr/23" ;;
+                "255.255.252.0") SERVER_NETWORK="$network_addr/22" ;;
+                "255.255.0.0")   SERVER_NETWORK="$network_addr/16" ;;
+                "255.0.0.0")     SERVER_NETWORK="$network_addr/8" ;;
+                *) SERVER_NETWORK="$network_addr/24" ;;
+            esac
+            
+            success "检测到服务器内网网段(netstat): $SERVER_NETWORK"
+            return 0
+        fi
+    fi
+    
+    # 方案4：通过ip addr获取（最后备用方案）
+    if command -v ip &> /dev/null; then
+        SERVER_NETWORK=$(ip addr show 2>/dev/null | grep -E 'inet (192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1 | awk '{print $2}' | cut -d'/' -f1)
+        
+        if [[ -n "$SERVER_NETWORK" ]]; then
+            # 转换为网段格式
+            local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
+            SERVER_NETWORK="${network_prefix}.0/24"
+            success "检测到服务器内网网段(ip addr): $SERVER_NETWORK"
+            return 0
+        fi
+    fi
+    
+    # 方案5：使用ifconfig命令（传统Unix系统）
+    if command -v ifconfig &> /dev/null; then
+        local interface_info=$(ifconfig 2>/dev/null | grep -E 'inet (192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1)
+        
+        if [[ -n "$interface_info" ]]; then
+            local ip_addr=$(echo "$interface_info" | awk '{print $2}' | cut -d':' -f2)
+            local netmask=$(echo "$interface_info" | awk '{print $4}' | cut -d':' -f2)
+            
+            if [[ -n "$ip_addr" && -n "$netmask" ]]; then
+                local network_prefix=$(echo $ip_addr | cut -d'.' -f1-3)
+                
+                # 根据子网掩码确定网段
+                case "$netmask" in
+                    "255.255.255.0") SERVER_NETWORK="${network_prefix}.0/24" ;;
+                    "255.255.254.0") 
+                        local third_octet=$(echo $ip_addr | cut -d'.' -f3)
+                        local network_third=$((third_octet & 254))
+                        SERVER_NETWORK="$(echo $ip_addr | cut -d'.' -f1-2).${network_third}.0/23" ;;
+                    "255.255.0.0") SERVER_NETWORK="$(echo $ip_addr | cut -d'.' -f1-2).0.0/16" ;;
+                    *) SERVER_NETWORK="${network_prefix}.0/24" ;;
+                esac
+                
+                success "检测到服务器内网网段(ifconfig): $SERVER_NETWORK"
+                return 0
+            fi
+        fi
     fi
     
     warn "无法自动检测服务器内网网段，将使用默认配置"
@@ -438,11 +527,42 @@ update_server_route() {
         warn "未检测到内网网段，使用默认注释配置"
     fi
     
-    # 替换配置文件中的占位符
-    sed -i "s/SERVER_ROUTE_PLACEHOLDER/$route_config/" /etc/openvpn/server.conf
+    # 替换配置文件中的占位符（需要转义特殊字符）
+    local escaped_config=$(echo "$route_config" | sed 's/[\/&]/\\&/g')
+    sed -i "s/SERVER_ROUTE_PLACEHOLDER/$escaped_config/" /etc/openvpn/server.conf
 }
 
 update_server_route
+
+# 验证配置文件并重启服务
+verify_and_restart() {
+    info "验证OpenVPN配置文件..."
+    
+    # 检查配置文件是否还有占位符
+    if grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
+        error "配置文件中仍有未替换的占位符，正在修复..."
+        
+        # 手动替换占位符
+        if [[ -n "$SERVER_NETWORK" ]]; then
+            local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
+            local replacement="push \"route ${network_prefix}.0 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由"
+        else
+            local replacement="#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由"
+        fi
+        
+        sed -i "s/SERVER_ROUTE_PLACEHOLDER/$replacement/" /etc/openvpn/server.conf
+        success "占位符已修复"
+    fi
+    
+    # 验证配置文件语法
+    if openvpn --config /etc/openvpn/server.conf --test-crypto 2>/dev/null; then
+        success "OpenVPN配置文件验证通过"
+    else
+        warn "配置文件验证失败，但继续尝试启动服务"
+    fi
+}
+
+verify_and_restart
 
 ##### vpn客户端配置文件（内嵌证书） #####
 info "生成客户端配置文件..."
