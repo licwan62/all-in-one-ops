@@ -331,13 +331,51 @@ start_openvpn_service() {
 
 start_openvpn_service
 
+# 获取服务器出口IP
+get_server_ip() {
+    info "获取服务器出口IP地址..."
+    
+    # 尝试多个IP检测服务
+    local ip_services=(
+        "https://ipv4.icanhazip.com"
+        "https://api.ipify.org"
+        "https://checkip.amazonaws.com"
+        "https://ifconfig.me/ip"
+        "https://ipinfo.io/ip"
+    )
+    
+    for service in "${ip_services[@]}"; do
+        SERVER_IP=$(curl -s --connect-timeout 5 --max-time 10 "$service" 2>/dev/null | grep -E '^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$')
+        if [[ -n "$SERVER_IP" ]]; then
+            success "检测到服务器出口IP: $SERVER_IP"
+            return 0
+        fi
+    done
+    
+    # 备用方案：使用本地网络接口IP
+    warn "无法获取外网IP，尝试获取本地IP..."
+    SERVER_IP=$(ip route get 8.8.8.8 2>/dev/null | grep -oP 'src \K\S+' | head -1)
+    
+    if [[ -n "$SERVER_IP" ]]; then
+        warn "使用本地IP: $SERVER_IP（请确保此IP可从外网访问）"
+        return 0
+    fi
+    
+    error "无法获取服务器IP地址，请手动修改配置文件中的remote地址"
+    SERVER_IP="YOUR_SERVER_IP"
+    return 1
+}
+
+get_server_ip
+
 ##### vpn客户端配置文件（内嵌证书） #####
+info "生成客户端配置文件..."
 cat >/etc/openvpn/client/client.ovpn <<EOF
 client
 dev tun   # 支持创建tun路由ip通道或tap以太网通道
 port 1194 # 服务器监听端口
 proto tcp # 支持TCP/udp
-remote ddns.attacker.club # vpn服务器地址
+remote $SERVER_IP # vpn服务器地址
 
 ######## 客户端指定vpn服务器为默认网关 ########
 #redirect-gateway def1 # 默认客户端所有流量走vpn网关
@@ -393,5 +431,50 @@ sYuH
 </ca>
 EOF
 
+success "客户端配置文件已生成: /etc/openvpn/client/client.ovpn"
+
 # 创建单独的ca.crt文件（兼容性）
 cp /etc/openvpn/ca.crt /etc/openvpn/client/ 2>/dev/null || true
+
+# 显示安装完成信息和配置文件位置
+show_completion_info() {
+    echo
+    success "=== OpenVPN安装完成 ==="
+    echo
+    info "服务器信息:"
+    echo "  - 服务器IP: $SERVER_IP"
+    echo "  - 监听端口: 1194 (TCP)"
+    echo "  - 用户名: admin"
+    echo "  - 密码: vpnpass"
+    echo
+    info "客户端配置文件位置:"
+    echo "  - 完整配置: /etc/openvpn/client/client.ovpn"
+    echo "  - CA证书: /etc/openvpn/client/ca.crt"
+    echo
+    info "下载配置文件命令:"
+    echo "  scp root@$SERVER_IP:/etc/openvpn/client/client.ovpn ./"
+    echo "  或者直接复制 /etc/openvpn/client/client.ovpn 文件内容"
+    echo
+    info "服务管理命令:"
+    case "$OS" in
+        "alpine")
+            echo "  - 启动服务: rc-service openvpn start"
+            echo "  - 停止服务: rc-service openvpn stop"
+            echo "  - 查看状态: rc-service openvpn status"
+            ;;
+        *)
+            echo "  - 启动服务: systemctl start openvpn@server"
+            echo "  - 停止服务: systemctl stop openvpn@server"
+            echo "  - 查看状态: systemctl status openvpn@server"
+            echo "  - 查看日志: journalctl -u openvpn@server -f"
+            ;;
+    esac
+    echo
+    warn "注意事项:"
+    echo "  1. 请确保防火墙开放1194端口"
+    echo "  2. 如果使用云服务器，请在安全组中开放1194端口"
+    echo "  3. 客户端连接时需要输入用户名和密码"
+    echo
+}
+
+show_completion_info
