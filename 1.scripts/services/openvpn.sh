@@ -234,9 +234,12 @@ ifconfig-pool-persist ipp.txt
 server 10.8.0.0 255.255.255.0  # VPN客户端网段
 #push "dhcp-option DNS 223.5.5.5"  # 下发dns
 
-# 下发路由
-#push "route 192.168.0.0 255.255.255.0 vpn_gateway"  # 下发指定路由
-push "redirect-gateway def1"  # 下发默认路由
+# 下发路由配置
+#push "redirect-gateway def1"  # 下发默认路由（注释掉，避免所有流量走VPN）
+#push "route 192.168.0.0 255.255.255.0 vpn_gateway"  # 下发指定路由示例
+
+# 动态下发服务器内网网段路由（将在脚本执行时替换）
+SERVER_ROUTE_PLACEHOLDER
 
 # 日志设置
 verb 3
@@ -367,6 +370,79 @@ get_server_ip() {
 }
 
 get_server_ip
+
+# 获取服务器内网网段
+get_server_network() {
+    info "获取服务器内网网段..."
+    
+    # 获取默认路由接口
+    local default_interface=$(ip route | grep default | head -1 | awk '{print $5}')
+    
+    if [[ -n "$default_interface" ]]; then
+        # 获取该接口的网段
+        SERVER_NETWORK=$(ip route | grep "$default_interface" | grep -E '192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.' | head -1 | awk '{print $1}' | grep -v '/32')
+        
+        if [[ -n "$SERVER_NETWORK" ]]; then
+            success "检测到服务器内网网段: $SERVER_NETWORK"
+            return 0
+        fi
+    fi
+    
+    # 备用方案：通过ip addr获取
+    SERVER_NETWORK=$(ip addr show | grep -E 'inet (192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1 | awk '{print $2}' | cut -d'/' -f1)
+    
+    if [[ -n "$SERVER_NETWORK" ]]; then
+        # 转换为网段格式
+        local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
+        SERVER_NETWORK="${network_prefix}.0/24"
+        success "检测到服务器内网网段: $SERVER_NETWORK"
+        return 0
+    fi
+    
+    warn "无法自动检测服务器内网网段，将使用默认配置"
+    SERVER_NETWORK=""
+    return 1
+}
+
+get_server_network
+
+# 动态替换服务器路由配置
+update_server_route() {
+    info "更新服务器路由配置..."
+    
+    if [[ -n "$SERVER_NETWORK" ]]; then
+        # 解析网段和子网掩码
+        if [[ "$SERVER_NETWORK" =~ ^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/([0-9]+)$ ]]; then
+            local network_addr="${BASH_REMATCH[1]}"
+            local cidr="${BASH_REMATCH[2]}"
+            
+            # 根据CIDR计算子网掩码
+            local network_mask
+            case "$cidr" in
+                24) network_mask="255.255.255.0" ;;
+                16) network_mask="255.255.0.0" ;;
+                8)  network_mask="255.0.0.0" ;;
+                *)  network_mask="255.255.255.0" ;;  # 默认/24
+            esac
+            
+            local route_config="push \"route $network_addr $network_mask vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK"
+        else
+            # 如果不是标准CIDR格式，尝试解析为IP地址
+            local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
+            local route_config="push \"route ${network_prefix}.0 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由: ${network_prefix}.0/24"
+        fi
+        
+        success "生成路由配置: $route_config"
+    else
+        local route_config="#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由"
+        warn "未检测到内网网段，使用默认注释配置"
+    fi
+    
+    # 替换配置文件中的占位符
+    sed -i "s/SERVER_ROUTE_PLACEHOLDER/$route_config/" /etc/openvpn/server.conf
+}
+
+update_server_route
 
 ##### vpn客户端配置文件（内嵌证书） #####
 info "生成客户端配置文件..."
