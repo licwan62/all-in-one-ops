@@ -253,12 +253,55 @@ cat >/etc/openvpn/psw-file <<EOF
 admin vpnpass
 EOF
 
-##### 配置转发 #####
-echo 1 >/proc/sys/net/ipv4/ip_forward
-grep ip_forward /etc/sysctl.conf || echo "net.ipv4.ip_forward=1" >>/etc/sysctl.conf
-# 地址伪装转换
-iptables -t nat -I POSTROUTING -j MASQUERADE
-# iptables -t nat -D POSTROUTING -s 10.8.0.0/24 -j SNAT --to-source 192.168.0.21
+# 配置网络转发和防火墙规则
+configure_network() {
+    info "配置网络转发和防火墙规则..."
+    
+    # 启用IP转发
+    echo 1 >/proc/sys/net/ipv4/ip_forward
+    
+    # 永久启用IP转发
+    if ! grep -q "net.ipv4.ip_forward=1" /etc/sysctl.conf; then
+        echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
+        success "已添加IP转发配置到sysctl.conf"
+    else
+        info "IP转发配置已存在"
+    fi
+    
+    # 检查并添加MASQUERADE规则（避免重复）
+    if ! iptables -t nat -C POSTROUTING -j MASQUERADE 2>/dev/null; then
+        iptables -t nat -I POSTROUTING -j MASQUERADE
+        success "已添加MASQUERADE防火墙规则"
+    else
+        info "MASQUERADE规则已存在，跳过添加"
+    fi
+    
+    # 保存iptables规则（根据系统类型）
+    case "$OS" in
+        "rhel"|"centos"|"rocky"|"almalinux"|"fedora"|"amzn"|"ol")
+            # RHEL系列保存规则
+            if command -v iptables-save &> /dev/null; then
+                iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+            fi
+            ;;
+        "debian"|"ubuntu"|"linuxmint"|"kali")
+            # Debian系列保存规则
+            if command -v iptables-persistent &> /dev/null || command -v netfilter-persistent &> /dev/null; then
+                iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
+            fi
+            ;;
+        "alpine")
+            # Alpine保存规则
+            if command -v iptables-save &> /dev/null; then
+                iptables-save > /etc/iptables/rules-save 2>/dev/null || true
+            fi
+            ;;
+    esac
+    
+    success "网络配置完成"
+}
+
+configure_network
 
 ##### 服务启动 #####
 # 根据系统类型启动服务
