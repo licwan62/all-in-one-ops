@@ -2,7 +2,7 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-09 01:28:00
-# @LastEditTime: 2025-09-09 01:28:00
+# @LastEditTime: 2025-09-09 02:20:18
 # @Description: OpenVPN服务安装脚本
 # @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Fedora/Amazon Linux/Oracle Linux/Debian/Ubuntu/Mint/Kali/SUSE/openSUSE/Arch/Manjaro/Alpine
 ###
@@ -436,6 +436,39 @@ success "客户端配置文件已生成: /etc/openvpn/client/client.ovpn"
 # 创建单独的ca.crt文件（兼容性）
 cp /etc/openvpn/ca.crt /etc/openvpn/client/ 2>/dev/null || true
 
+# 检查防火墙和SELinux状态
+check_firewall_selinux() {
+    local warnings=()
+    
+    # 检查iptables是否阻止1194端口
+    if command -v iptables &> /dev/null; then
+        if iptables -L INPUT 2>/dev/null | grep -q "DROP\|REJECT" && ! iptables -L INPUT 2>/dev/null | grep -q "1194"; then
+            warnings+=("本地防火墙可能阻止了1194端口，请检查iptables规则")
+        fi
+    fi
+    
+    # 检查firewalld状态
+    if command -v firewall-cmd &> /dev/null && systemctl is-active firewalld &>/dev/null; then
+        if ! firewall-cmd --list-ports 2>/dev/null | grep -q "1194"; then
+            warnings+=("firewalld未开放1194端口，请执行: firewall-cmd --permanent --add-port=1194/tcp && firewall-cmd --reload")
+        fi
+    fi
+    
+    # 检查SELinux状态
+    if command -v getenforce &> /dev/null && [[ "$(getenforce 2>/dev/null)" == "Enforcing" ]]; then
+        warnings+=("SELinux处于强制模式，可能影响OpenVPN运行，如有问题请检查SELinux策略")
+    fi
+    
+    # 检查ufw状态（Ubuntu/Debian）
+    if command -v ufw &> /dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+        if ! ufw status 2>/dev/null | grep -q "1194"; then
+            warnings+=("ufw防火墙未开放1194端口，请执行: ufw allow 1194/tcp")
+        fi
+    fi
+    
+    return ${#warnings[@]}
+}
+
 # 显示安装完成信息和配置文件位置
 show_completion_info() {
     echo
@@ -450,10 +483,6 @@ show_completion_info() {
     info "客户端配置文件位置:"
     echo "  - 完整配置: /etc/openvpn/client/client.ovpn"
     echo "  - CA证书: /etc/openvpn/client/ca.crt"
-    echo
-    info "下载配置文件命令:"
-    echo "  scp root@$SERVER_IP:/etc/openvpn/client/client.ovpn ./"
-    echo "  或者直接复制 /etc/openvpn/client/client.ovpn 文件内容"
     echo
     info "服务管理命令:"
     case "$OS" in
@@ -470,10 +499,56 @@ show_completion_info() {
             ;;
     esac
     echo
-    warn "注意事项:"
-    echo "  1. 请确保防火墙开放1194端口"
-    echo "  2. 如果使用云服务器，请在安全组中开放1194端口"
-    echo "  3. 客户端连接时需要输入用户名和密码"
+    
+    # 检查并显示警告
+    local warnings=()
+    
+    # 检查iptables
+    if command -v iptables &> /dev/null; then
+        if iptables -L INPUT 2>/dev/null | grep -q "DROP\|REJECT" && ! iptables -L INPUT 2>/dev/null | grep -q "1194"; then
+            warnings+=("本地防火墙可能阻止了1194端口，请检查iptables规则")
+        fi
+    fi
+    
+    # 检查firewalld
+    if command -v firewall-cmd &> /dev/null && systemctl is-active firewalld &>/dev/null; then
+        if ! firewall-cmd --list-ports 2>/dev/null | grep -q "1194"; then
+            warnings+=("firewalld未开放1194端口，请执行: firewall-cmd --permanent --add-port=1194/tcp && firewall-cmd --reload")
+        fi
+    fi
+    
+    # 检查SELinux
+    if command -v getenforce &> /dev/null && [[ "$(getenforce 2>/dev/null)" == "Enforcing" ]]; then
+        warnings+=("SELinux处于强制模式，可能影响OpenVPN运行，如有问题请检查SELinux策略")
+    fi
+    
+    # 检查ufw
+    if command -v ufw &> /dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+        if ! ufw status 2>/dev/null | grep -q "1194"; then
+            warnings+=("ufw防火墙未开放1194端口，请执行: ufw allow 1194/tcp")
+        fi
+    fi
+    
+    # 显示警告（如果有）
+    if [ ${#warnings[@]} -gt 0 ]; then
+        warn "注意事项:"
+        for warning in "${warnings[@]}"; do
+            echo "  - $warning"
+        done
+        echo
+    fi
+    
+    # 账号和下载提醒
+    echo "=================================================="
+    success "🔑 VPN账号信息文件位置:"
+    echo "   📁 /etc/openvpn/psw-file"
+    echo "   👤 用户名: admin"
+    echo "   🔒 密码: vpnpass"
+    echo
+    success "📥 下载客户端配置文件:"
+    echo "   📋 scp root@$SERVER_IP:/etc/openvpn/client/client.ovpn ./"
+    echo "   📋 或者直接复制 /etc/openvpn/client/client.ovpn 文件内容"
+    echo "=================================================="
     echo
 }
 
