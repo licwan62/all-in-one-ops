@@ -2,9 +2,12 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-05 10:21:09
-# @LastEditTime: 2025-09-05 10:50:59
+# @LastEditTime: 2025-09-09 00:55:14
 # @Description: Shell脚本简洁模板 - 短小精悍，实用为主
 ###
+# @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux 2/Amazon Linux 2023/Debian/Ubuntu
+###
+# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/shell-template.sh | bash
 
 # 基础设置
 set -e  # 遇到错误立即退出

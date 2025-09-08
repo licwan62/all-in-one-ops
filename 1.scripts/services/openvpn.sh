@@ -1,19 +1,197 @@
 #!/bin/bash
+###
+# @Author: Logan.Li
+# @Date: 2025-09-09 01:28:00
+# @LastEditTime: 2025-09-09 01:28:00
+# @Description: OpenVPN服务安装脚本
+# @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Fedora/Amazon Linux/Oracle Linux/Debian/Ubuntu/Mint/Kali/SUSE/openSUSE/Arch/Manjaro/Alpine
+###
 # curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/services/openvpn.sh |bash
 
-yum remove openvpn -y
-rm /etc/openvpn -rf
-source /etc/profile
-pkill openvpn
-yum --debuglevel=1 remove openvpn -y
-rm -rf /etc/openvpn
-yum --debuglevel=1 install openvpn openvpn-auth-ldap openssl-devel -y
-if [ -d /etc/openvpn ]; then
-    cd /etc/openvpn
-else
-    echo "没有发现openvpn目录,安装失败"
-    exit 0
-fi
+# 基础设置
+set -e  # 遇到错误立即退出
+
+# 简洁输出函数
+info() { echo -e "\e[34m[INFO]\e[0m $1"; }
+warn() { echo -e "\e[33m[WARN]\e[0m $1"; }
+error() { echo -e "\e[31m[ERROR]\e[0m $1" >&2; }
+success() { echo -e "\e[32m[SUCCESS]\e[0m $1"; }
+
+# 检查是否为root权限
+check_root() {
+    if [ $(id -u) -ne 0 ]; then
+        error "### 此脚本必须以root权限运行 !!!"
+        exit 1
+    fi
+}
+
+# 检测操作系统类型
+detect_os() {
+    if [[ -f /etc/os-release ]]; then
+        . /etc/os-release
+        OS=$ID
+        OS_VERSION=$VERSION_ID
+        OS_CODENAME=$VERSION_CODENAME
+    elif [[ -f /etc/redhat-release ]]; then
+        OS="rhel"
+        OS_VERSION=$(grep -oE '[0-9]+\.[0-9]+' /etc/redhat-release | head -1)
+    elif [[ -f /etc/debian_version ]]; then
+        OS="debian"
+        OS_VERSION=$(cat /etc/debian_version)
+    elif [[ -f /etc/alpine-release ]]; then
+        OS="alpine"
+        OS_VERSION=$(cat /etc/alpine-release)
+    else
+        error "无法检测操作系统类型"
+        exit 1
+    fi
+    
+    info "检测到操作系统: $OS $OS_VERSION"
+}
+
+# 获取包管理器
+get_package_manager() {
+    case "$OS" in
+        "rhel"|"centos"|"rocky"|"almalinux"|"fedora"|"amzn"|"ol")
+            if command -v dnf &> /dev/null; then
+                PKG_MANAGER="dnf"
+            elif command -v yum &> /dev/null; then
+                PKG_MANAGER="yum"
+            else
+                error "未找到包管理器 (yum/dnf)"
+                exit 1
+            fi
+            PKG_INSTALL="$PKG_MANAGER install -y"
+            PKG_REMOVE="$PKG_MANAGER remove -y"
+            OPENVPN_PACKAGES="openvpn openssl-devel"
+            ;;
+        "debian"|"ubuntu"|"linuxmint"|"kali")
+            PKG_MANAGER="apt-get"
+            PKG_INSTALL="apt-get install -y"
+            PKG_REMOVE="apt-get remove -y"
+            OPENVPN_PACKAGES="openvpn openssl-dev"
+            # 更新包列表
+            apt-get update
+            ;;
+        "sles"|"opensuse"|"opensuse-leap"|"opensuse-tumbleweed")
+            PKG_MANAGER="zypper"
+            PKG_INSTALL="zypper install -y"
+            PKG_REMOVE="zypper remove -y"
+            OPENVPN_PACKAGES="openvpn openssl-devel"
+            ;;
+        "arch"|"manjaro")
+            PKG_MANAGER="pacman"
+            PKG_INSTALL="pacman -S --noconfirm"
+            PKG_REMOVE="pacman -R --noconfirm"
+            OPENVPN_PACKAGES="openvpn openssl"
+            # 更新包数据库
+            pacman -Sy
+            ;;
+        "alpine")
+            PKG_MANAGER="apk"
+            PKG_INSTALL="apk add"
+            PKG_REMOVE="apk del"
+            OPENVPN_PACKAGES="openvpn openssl-dev"
+            # 更新包索引
+            apk update
+            ;;
+        *)
+            error "不支持的操作系统: $OS"
+            info "支持的系统: RHEL/CentOS/Rocky/AlmaLinux/Fedora/Amazon Linux/Oracle Linux/Debian/Ubuntu/Mint/Kali/SUSE/openSUSE/Arch/Manjaro/Alpine"
+            exit 1
+            ;;
+    esac
+    
+    success "使用包管理器: $PKG_MANAGER"
+}
+
+# 卸载现有OpenVPN
+remove_existing_openvpn() {
+    info "卸载现有OpenVPN..."
+    
+    # 停止服务
+    pkill openvpn 2>/dev/null || true
+    
+    # 根据系统类型卸载
+    case "$PKG_MANAGER" in
+        "yum"|"dnf")
+            $PKG_REMOVE openvpn openvpn-auth-ldap 2>/dev/null || true
+            ;;
+        "apt-get")
+            $PKG_REMOVE openvpn openvpn-auth-ldap 2>/dev/null || true
+            apt-get autoremove -y 2>/dev/null || true
+            ;;
+        "zypper")
+            $PKG_REMOVE openvpn 2>/dev/null || true
+            ;;
+        "pacman")
+            $PKG_REMOVE openvpn 2>/dev/null || true
+            ;;
+        "apk")
+            $PKG_REMOVE openvpn 2>/dev/null || true
+            ;;
+    esac
+    
+    # 清理配置目录
+    rm -rf /etc/openvpn 2>/dev/null || true
+    
+    success "现有OpenVPN已卸载"
+}
+
+# 安装OpenVPN
+install_openvpn() {
+    info "安装OpenVPN和依赖包..."
+    
+    # 根据不同系统安装
+    case "$PKG_MANAGER" in
+        "yum"|"dnf")
+            # RHEL系列可能需要EPEL仓库
+            if [[ "$OS" == "rhel" || "$OS" == "centos" || "$OS" == "rocky" || "$OS" == "almalinux" ]]; then
+                $PKG_INSTALL epel-release 2>/dev/null || true
+            fi
+            $PKG_INSTALL $OPENVPN_PACKAGES
+            # 尝试安装LDAP认证模块
+            $PKG_INSTALL openvpn-auth-ldap 2>/dev/null || warn "openvpn-auth-ldap安装失败，将跳过"
+            ;;
+        "apt-get")
+            $PKG_INSTALL $OPENVPN_PACKAGES
+            # 尝试安装LDAP认证模块
+            $PKG_INSTALL openvpn-auth-ldap 2>/dev/null || warn "openvpn-auth-ldap安装失败，将跳过"
+            ;;
+        "zypper")
+            $PKG_INSTALL $OPENVPN_PACKAGES
+            ;;
+        "pacman")
+            $PKG_INSTALL $OPENVPN_PACKAGES
+            ;;
+        "apk")
+            $PKG_INSTALL $OPENVPN_PACKAGES
+            ;;
+    esac
+    
+    # 验证安装
+    if [ -d /etc/openvpn ]; then
+        cd /etc/openvpn
+        success "OpenVPN安装成功"
+    else
+        error "OpenVPN安装失败，未找到配置目录"
+        exit 1
+    fi
+}
+
+# 主安装流程
+main_install() {
+    info "开始OpenVPN安装流程..."
+    
+    check_root
+    detect_os
+    get_package_manager
+    remove_existing_openvpn
+    install_openvpn
+}
+
+# 执行主安装流程
+main_install
 # 证书
 curl -fsSL -O --max-time 10 --retry 3 --retry-delay 5 https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/services/openvpn.tar.gz
 tar zxf openvpn.tar.gz
@@ -83,23 +261,46 @@ iptables -t nat -I POSTROUTING -j MASQUERADE
 # iptables -t nat -D POSTROUTING -s 10.8.0.0/24 -j SNAT --to-source 192.168.0.21
 
 ##### 服务启动 #####
-systemctl enable openvpn@server && systemctl restart openvpn@server
+# 根据系统类型启动服务
+start_openvpn_service() {
+    info "启动OpenVPN服务..."
+    
+    case "$OS" in
+        "alpine")
+            # Alpine Linux使用OpenRC
+            rc-update add openvpn default 2>/dev/null || true
+            rc-service openvpn start 2>/dev/null || service openvpn start
+            ;;
+        *)
+            # 其他系统使用systemd
+            if command -v systemctl &> /dev/null; then
+                systemctl enable openvpn@server
+                systemctl restart openvpn@server
+            else
+                # 备用方案：使用service命令
+                service openvpn start
+            fi
+            ;;
+    esac
+    
+    success "OpenVPN服务已启动"
+}
 
-##### vpn客户端 #####
+start_openvpn_service
+
+##### vpn客户端配置文件（内嵌证书） #####
 cat >/etc/openvpn/client/client.ovpn <<EOF
 client
 dev tun   # 支持创建tun路由ip通道或tap以太网通道
 port 1194 # 服务器监听端口
 proto tcp # 支持TCP/udp
 remote ddns.attacker.club # vpn服务器地址
-ca ca.crt # ca证书
 
 ######## 客户端指定vpn服务器为默认网关 ########
 #redirect-gateway def1 # 默认客户端所有流量走vpn网关
 
 ######## 客户端指定路由  ########
 #route-nopull     # 客户端连接openvpn后不从服务端拉取路由表
-#max-routes 1000  # 设置路由的最大条数,默认是100
 #route 192.168.2.0 255.255.255.0 vpn_gateway # 使192.168.2.0/24网段,走vpn网关
 
 # 断线自动重新连
@@ -114,6 +315,40 @@ route-method exe
 remote-cert-tls server
 route-delay 2
 verb 3
+
+# 内嵌CA证书
+<ca>
+-----BEGIN CERTIFICATE-----
+MIIE3zCCA8egAwIBAgIJAK7JOfbBfW4LMA0GCSqGSIb3DQEBCwUAMIGgMQswCQYD
+VQQGEwJDTjERMA8GA1UECAwIWmhlamlhbmcxETAPBgNVBAcMCEhhbmdaaG91MRMw
+EQYDVQQKDApvcHNiYXNlLmNuMRwwGgYDVQQLDBNPcmdhbml6YXRpb25hbCBVbml0
+MRQwEgYDVQQDDAtFYXN5LVJTQSBDQTEiMCAGCSqGSIb3DQEJARYTYWRtaW5AYXR0
+YWNrZXIuY2x1YjAgFw0yMDEwMTExOTA2NDhaGA8yMTE5MDkxODE5MDY0OFowgaAx
+CzAJBgNVBAYTAkNOMREwDwYDVQQIDAhaaGVqaWFuZzERMA8GA1UEBwwISGFuZ1po
+b3UxEzARBgNVBAoMCm9wc2Jhc2UuY24xHDAaBgNVBAsME09yZ2FuaXphdGlvbmFs
+IFVuaXQxFDASBgNVBAMMC0Vhc3ktUlNBIENBMSIwIAYJKoZIhvcNAQkBFhNhZG1p
+bkBhdHRhY2tlci5jbHViMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA
+w+MYAwrY48Mi29vdz0Ss+VK0N7sm7HKZMUoUSEJwYJ8v1Co4D17SkeFcfr2OarRN
+zY7yk5KL/CnQSnstkVqvwiI5u1FxKuebjsWsTpBzgFituh2ued6JupTyoeFxRaL7
+MkHyWRPbGzCwk5iwobVRyx7T2YsqMx+fvLQQFK1ThkOySTtqdTgUpLlfIaPFiVnp
+PaWHk71eGbP8t2DDaHCukg2mLNMkxoyd8kkdpAaQaRVM5YGPylXNf0O3jO0oYyBL
+AxlsgmN2xvxdhv8wNMZT8/SE7XO7GAaeKRom5u1MRYNdV6wQFmJDO7FWgM+L3JWU
+hhIH7M/wkREynoJ4GeWZxQIDAQABo4IBFjCCARIwHQYDVR0OBBYEFE5ZeqQemSmf
+31X+xN3+WaO/2umLMIHVBgNVHSMEgc0wgcqAFE5ZeqQemSmf31X+xN3+WaO/2umL
+oYGmpIGjMIGgMQswCQYDVQQGEwJDTjERMA8GA1UECAwIWmhlamlhbmcxETAPBgNV
+BAcMCEhhbmdaaG91MRMwEQYDVQQKDApvcHNiYXNlLmNuMRwwGgYDVQQLDBNPcmdh
+bml6YXRpb25hbCBVbml0MRQwEgYDVQQDDAtFYXN5LVJTQSBDQTEiMCAGCSqGSIb3
+DQEJARYTYWRtaW5AYXR0YWNrZXIuY2x1YoIJAK7JOfbBfW4LMAwGA1UdEwQFMAMB
+Af8wCwYDVR0PBAQDAgEGMA0GCSqGSIb3DQEBCwUAA4IBAQBaFL8EbJx+H+l7bURs
+ehlgl685/A8RS/3MoNr716R0Kk2qtDiuqiFq7fBP5YCn7ozhFXhNMsJdSwq87DpC
+4WXq8qh/YZNHT0d9ALP1N7YWAKtajqPeHKTuaiNVeEzKpmYBGao9tSxs3CKfCaQS
+0S/CBQV9osr5OGiTEZfANCNsWwNs+0/IqpwzevQtvYq4u42M58KJF0n4nmG9NJ69
+CbcwTr95IVWdH1Uj80g420tCPdIRLS3EYqP4YXz1BSpVEETgULO4w725gGXsVIYc
+mEGTvkjxXBJLzM8tOkyv3PpMe4PsQMtK/62GJhSB9Bwt5c/3sWAmr+EjPLVV8LW1
+sYuH
+-----END CERTIFICATE-----
+</ca>
 EOF
 
-cp /etc/openvpn/ca.crt /etc/openvpn/client/
+# 创建单独的ca.crt文件（兼容性）
+cp /etc/openvpn/ca.crt /etc/openvpn/client/ 2>/dev/null || true

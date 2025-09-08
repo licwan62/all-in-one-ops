@@ -165,50 +165,159 @@ install_jenkins() {
     success "Jenkins安装完成"
 }
 
-# 配置Jenkins
+# 安装Jenkins专用JDK17（不配置系统环境变量）
+install_jdk17_for_jenkins() {
+    info "安装Jenkins专用JDK17..."
+    
+    local JDK17_DIR="/data/jdk-17"
+    mkdir -p "$JDK17_DIR"
+    cd "$JDK17_DIR" || exit 1
+    
+    # 判断是否为中国地区并选择下载源
+    local JDK17_URL
+    local JDK17_FILE
+    
+    if is_china_region; then
+        JDK17_URL="https://repo.huaweicloud.com/openjdk/17/openjdk-17_linux-x64_bin.tar.gz"
+        JDK17_FILE="openjdk-17_linux-x64_bin.tar.gz"
+        info "使用华为云镜像源下载JDK17"
+    else
+        JDK17_URL="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.10+7/OpenJDK17U-jdk_x64_linux_hotspot_17.0.10_7.tar.gz"
+        JDK17_FILE="OpenJDK17U-jdk_x64_linux_hotspot_17.0.10_7.tar.gz"
+        info "使用官方GitHub源下载JDK17"
+    fi
+    
+    # 下载JDK17
+    if [ ! -f "$JDK17_FILE" ]; then
+        info "下载JDK17安装包..."
+        if wget --timeout=60 --tries=3 -O "$JDK17_FILE" "$JDK17_URL"; then
+            success "JDK17下载成功"
+        else
+            error "JDK17下载失败"
+            return 1
+        fi
+    fi
+    
+    # 解压JDK17
+    info "解压JDK17到$JDK17_DIR"
+    tar -xzf "$JDK17_FILE" -C "$JDK17_DIR" --strip-components=1
+    
+    if [ ! -x "$JDK17_DIR/bin/java" ]; then
+        error "JDK17解压失败"
+        return 1
+    fi
+    
+    success "Jenkins专用JDK17安装完成: $JDK17_DIR"
+}
+
+# 判断是否为中国地区
+is_china_region() {
+    if command -v curl &> /dev/null; then
+        local country=$(curl -sSL --connect-timeout 3 https://ipapi.co/country/ 2>/dev/null | tr -d '\n\r ')
+        if [ "$country" = "CN" ]; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+# 配置Jenkins使用专用JDK17启动
 configure_jenkins() {
-    info "配置Jenkins服务..."
+    info "配置Jenkins服务使用专用JDK17..."
     
     # 创建Jenkins工作目录
     mkdir -p /var/lib/jenkins
     chown root:root /var/lib/jenkins
     
     local system_type=$(check_system)
+    local JDK17_DIR="/data/jdk-17"
     
     if [[ "$system_type" == "rhel" ]]; then
         # RHEL/CentOS/Amazon Linux系统配置
         if [[ -f /etc/sysconfig/jenkins ]]; then
-            info "配置Jenkins以root用户运行..."
+            info "配置Jenkins以root用户运行，使用专用JDK17..."
+            # 备份原配置
+            cp /etc/sysconfig/jenkins /etc/sysconfig/jenkins.backup
+            
             # 修改Jenkins运行用户为root
             sed -i 's/JENKINS_USER="jenkins"/JENKINS_USER="root"/' /etc/sysconfig/jenkins
             sed -i 's/JENKINS_GROUP="jenkins"/JENKINS_GROUP="root"/' /etc/sysconfig/jenkins
-            # 配置Jenkins端口（可选）
-            # sed -i 's/JENKINS_PORT="8080"/JENKINS_PORT="9000"/' /etc/sysconfig/jenkins
-            success "RHEL/CentOS/Amazon Linux Jenkins配置完成"
+            
+            # 设置Jenkins专用JDK17
+            if grep -q "^JENKINS_JAVA_CMD=" /etc/sysconfig/jenkins; then
+                sed -i "s|^JENKINS_JAVA_CMD=.*|JENKINS_JAVA_CMD=\"$JDK17_DIR/bin/java\"|" /etc/sysconfig/jenkins
+            else
+                echo "JENKINS_JAVA_CMD=\"$JDK17_DIR/bin/java\"" >> /etc/sysconfig/jenkins
+            fi
+            
+            # Jenkins服务专用Java选项
+            if grep -q "^JENKINS_JAVA_OPTIONS=" /etc/sysconfig/jenkins; then
+                sed -i "s|^JENKINS_JAVA_OPTIONS=.*|JENKINS_JAVA_OPTIONS=\"-Djava.awt.headless=true -Djava.home=$JDK17_DIR\"|" /etc/sysconfig/jenkins
+            else
+                echo "JENKINS_JAVA_OPTIONS=\"-Djava.awt.headless=true -Djava.home=$JDK17_DIR\"" >> /etc/sysconfig/jenkins
+            fi
+            
+            success "RHEL/CentOS/Amazon Linux Jenkins专用JDK17配置完成"
         fi
     elif [[ "$system_type" == "debian" ]]; then
         # Debian/Ubuntu系统配置
         if [[ -f /etc/default/jenkins ]]; then
-            info "配置Jenkins以root用户运行..."
+            info "配置Jenkins以root用户运行，使用专用JDK17..."
+            # 备份原配置
+            cp /etc/default/jenkins /etc/default/jenkins.backup
+            
             # 修改Jenkins运行用户为root
             sed -i 's/JENKINS_USER=jenkins/JENKINS_USER=root/' /etc/default/jenkins
             sed -i 's/JENKINS_GROUP=jenkins/JENKINS_GROUP=root/' /etc/default/jenkins
-            # 配置Jenkins端口（可选）
-            # sed -i 's/HTTP_PORT=8080/HTTP_PORT=9000/' /etc/default/jenkins
-            success "Debian/Ubuntu Jenkins配置完成"
+            
+            # 设置Jenkins专用JDK17
+            if grep -q "^JENKINS_JAVA_CMD=" /etc/default/jenkins; then
+                sed -i "s|^JENKINS_JAVA_CMD=.*|JENKINS_JAVA_CMD=\"$JDK17_DIR/bin/java\"|" /etc/default/jenkins
+            else
+                echo "JENKINS_JAVA_CMD=\"$JDK17_DIR/bin/java\"" >> /etc/default/jenkins
+            fi
+            
+            # Jenkins服务专用Java选项
+            if grep -q "^JENKINS_JAVA_OPTIONS=" /etc/default/jenkins; then
+                sed -i "s|^JENKINS_JAVA_OPTIONS=.*|JENKINS_JAVA_OPTIONS=\"-Djava.awt.headless=true -Djava.home=$JDK17_DIR\"|" /etc/default/jenkins
+            else
+                echo "JENKINS_JAVA_OPTIONS=\"-Djava.awt.headless=true -Djava.home=$JDK17_DIR\"" >> /etc/default/jenkins
+            fi
+            
+            success "Debian/Ubuntu Jenkins专用JDK17配置完成"
         fi
     fi
     
-    # 修改systemd服务文件（如果存在）
-    if [[ -f /lib/systemd/system/jenkins.service ]]; then
-        info "修改systemd服务配置..."
-        sed -i 's/User=jenkins/User=root/' /lib/systemd/system/jenkins.service
-        sed -i 's/Group=jenkins/Group=root/' /lib/systemd/system/jenkins.service
+    # 配置systemd服务使用专用JDK17（推荐方式）
+    if [[ -f /lib/systemd/system/jenkins.service ]] || [[ -f /usr/lib/systemd/system/jenkins.service ]]; then
+        local service_file=""
+        if [[ -f /lib/systemd/system/jenkins.service ]]; then
+            service_file="/lib/systemd/system/jenkins.service"
+        else
+            service_file="/usr/lib/systemd/system/jenkins.service"
+        fi
+        
+        info "配置systemd服务使用专用JDK17: $service_file"
+        cp "$service_file" "$service_file.backup"
+        
+        # 创建Jenkins服务专用的JDK17配置
+        mkdir -p /etc/systemd/system/jenkins.service.d
+        cat > /etc/systemd/system/jenkins.service.d/jdk17.conf << EOF
+[Service]
+# Jenkins启动专用JDK17配置（不影响系统环境变量）
+Environment="JAVA_HOME=$JDK17_DIR"
+Environment="PATH=$JDK17_DIR/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+User=root
+Group=root
+ExecStart=
+ExecStart=$JDK17_DIR/bin/java -Djava.awt.headless=true -jar /usr/share/java/jenkins.war --webroot=/var/cache/jenkins/war --httpPort=8080
+EOF
+        
         systemctl daemon-reload
-        success "systemd服务配置完成"
+        success "systemd服务专用JDK17配置完成"
     fi
     
-    success "Jenkins配置完成（运行用户：root）"
+    success "Jenkins配置完成（运行用户：root，专用JDK17：$JDK17_DIR）"
 }
 
 # 获取初始密码
@@ -224,6 +333,11 @@ get_initial_password() {
         echo "Jenkins访问信息："
         echo "URL: http://$(hostname -I | awk '{print $1}'):8080"
         echo "初始管理员密码: $password"
+        echo "========================================="
+        echo "Jenkins配置说明："
+        echo "✓ Jenkins服务使用专用JDK17启动: /data/jdk-17"
+        echo "✓ 系统环境变量未被修改，保持原有配置"
+        echo "✓ 如需配置Job使用其他JDK版本，请在Jenkins管理界面配置"
         echo "========================================="
         echo ""
         info "请使用上述信息访问Jenkins并完成初始化设置"
@@ -257,42 +371,34 @@ main() {
     local system_type=$(check_system)
     info "检测到系统类型: $system_type"
     
-    # 检查并安装Java依赖
-    info "开始检查Java依赖..."
-    if command -v java &> /dev/null; then
-        local java_version=$(java -version 2>&1 | head -n1)
-        success "Java 已安装: $java_version"
-        info "跳过JDK安装，继续Jenkins安装..."
+    # 检查并安装Jenkins专用JDK17
+    info "开始检查Jenkins专用JDK17依赖..."
+    
+    # 检查JDK17是否已安装在指定目录
+    if [[ -x /data/jdk-17/bin/java ]]; then
+        local java_version=$(/data/jdk-17/bin/java -version 2>&1 | head -n1)
+        success "Jenkins专用JDK17已安装: $java_version"
+        info "跳过JDK17安装，继续Jenkins配置..."
     else
-        warn "Java 未安装，需要安装JDK17..."
+        warn "Jenkins专用JDK17未安装，开始安装..."
         info "JDK17安装过程包括："
         info "1. 检测网络环境和镜像源"
         info "2. 下载JDK17安装包（约200MB，显示进度条）"
-        info "3. 解压和配置环境变量"
-        info "4. 验证安装结果"
+        info "3. 解压到/data/jdk-17目录"
+        info "4. 配置Jenkins服务专用JDK"
         info ""
-        info "开始安装JDK17，请耐心等待..."
-        install_dependency "JDK17" "java" "https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh"
+        info "开始安装Jenkins专用JDK17，请耐心等待..."
         
-        # 重新加载环境变量，确保java命令可用
-        info "重新加载环境变量..."
-        source /etc/profile
+        # 调用JDK17安装脚本，但不配置系统环境变量
+        install_jdk17_for_jenkins
         
-        # 验证Java是否可用
-        if command -v java &> /dev/null; then
-            local java_version=$(java -version 2>&1 | head -n1)
-            success "Java 环境变量加载成功: $java_version"
+        # 验证JDK17是否安装成功
+        if [[ -x /data/jdk-17/bin/java ]]; then
+            local java_version=$(/data/jdk-17/bin/java -version 2>&1 | head -n1)
+            success "Jenkins专用JDK17安装成功: $java_version"
         else
-            warn "Java 命令仍不可用，尝试直接使用JDK路径..."
-            # 如果环境变量还没生效，直接使用JDK路径
-            if [[ -x /data/jdk-17/bin/java ]]; then
-                export JAVA_HOME=/data/jdk-17
-                export PATH=$JAVA_HOME/bin:$PATH
-                success "使用直接路径设置Java环境"
-            else
-                error "Java 安装失败，无法继续安装Jenkins"
-                exit 1
-            fi
+            error "Jenkins专用JDK17安装失败，无法继续安装Jenkins"
+            exit 1
         fi
     fi
     
