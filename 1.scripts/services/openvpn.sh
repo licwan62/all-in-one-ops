@@ -2,7 +2,7 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-09 01:28:00
-# @LastEditTime: 2025-09-09 02:20:18
+# @LastEditTime: 2025-09-09 02:40:38
 # @Description: OpenVPN服务安装脚本
 # @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Fedora/Amazon Linux/Oracle Linux/Debian/Ubuntu/Mint/Kali/SUSE/openSUSE/Arch/Manjaro/Alpine
 ###
@@ -210,8 +210,8 @@ port 1194  # 服务器监听端口
 dev tun    # 支持创建TUN路由IP通道或TAP以太网通道
 
 # 保持连接
-keepalive 10 120  # 保持连接的时间，默认为30秒
-max-clients 1000 # 设置最大的客户端用户数，没有这句则默认无限
+keepalive 10 120  # 保持连接的时间
+max-clients 100  # 设置最大客户端数
 
 # 持久性设置
 persist-key  # 通过keepalive检测超时后，重新启动VPN，不重新读取keys，保留第一次使用的keys
@@ -235,11 +235,8 @@ server 10.8.0.0 255.255.255.0  # VPN客户端网段
 #push "dhcp-option DNS 223.5.5.5"  # 下发dns
 
 # 下发路由配置
-#push "redirect-gateway def1"  # 下发默认路由（注释掉，避免所有流量走VPN）
-#push "route 192.168.0.0 255.255.255.0 vpn_gateway"  # 下发指定路由示例
-
-# 动态下发服务器内网网段路由（将在脚本执行时替换）
-SERVER_ROUTE_PLACEHOLDER
+push "redirect-gateway def1"  # 下发默认路由（注释掉，避免所有流量走VPN）
+# push "route 192.168.0.0 255.255.255.0 vpn_gateway"  # 下发指定路由示例
 
 # 日志设置
 verb 3
@@ -495,150 +492,6 @@ get_server_network() {
 
 get_server_network
 
-# 立即修复配置文件中的占位符
-immediate_fix_config() {
-    info "立即修复配置文件占位符..."
-    
-    if [ -f /etc/openvpn/server.conf ]; then
-        # 生成正确的路由配置
-        local route_line
-        if [[ -n "$SERVER_NETWORK" ]]; then
-            if [[ "$SERVER_NETWORK" =~ ^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/([0-9]+)$ ]]; then
-                local network_addr="${BASH_REMATCH[1]}"
-                local cidr="${BASH_REMATCH[2]}"
-                
-                case "$cidr" in
-                    23) route_line="push \"route $network_addr 255.255.254.0 vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK" ;;
-                    24) route_line="push \"route $network_addr 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK" ;;
-                    16) route_line="push \"route $network_addr 255.255.0.0 vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK" ;;
-                    *) route_line="push \"route $network_addr 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK" ;;
-                esac
-            else
-                local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
-                route_line="push \"route ${network_prefix}.0 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由"
-            fi
-        else
-            route_line="#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由"
-        fi
-        
-        # 直接替换占位符
-        sed -i "s|SERVER_ROUTE_PLACEHOLDER|$route_line|g" /etc/openvpn/server.conf
-        
-        # 验证替换
-        if ! grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
-            success "占位符已成功替换为: $route_line"
-        else
-            error "占位符替换失败"
-            # 强制删除占位符行
-            sed -i '/SERVER_ROUTE_PLACEHOLDER/d' /etc/openvpn/server.conf
-            # 在合适位置添加路由配置
-            sed -i "/# 下发路由配置/a\\$route_line" /etc/openvpn/server.conf
-            warn "已强制修复配置文件"
-        fi
-    fi
-}
-
-immediate_fix_config
-
-# 最终验证配置文件
-final_config_check() {
-    info "最终验证配置文件..."
-    
-    # 检查是否还有占位符
-    if grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
-        error "配置文件仍有占位符，执行最终修复..."
-        
-        # 强制删除占位符行并添加正确配置
-        sed -i '/SERVER_ROUTE_PLACEHOLDER/d' /etc/openvpn/server.conf
-        
-        # 根据检测到的网段生成配置
-        if [[ -n "$SERVER_NETWORK" ]]; then
-            echo "push \"route 192.168.0.0 255.255.254.0 vpn_gateway\"  # 下发服务器内网路由" >> /etc/openvpn/server.conf
-        else
-            echo "#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由" >> /etc/openvpn/server.conf
-        fi
-        
-        success "配置文件已修复"
-    else
-        success "配置文件验证通过"
-    fi
-    
-    # 显示最终配置
-    info "当前路由配置："
-    grep -n "push.*route\|#push.*route" /etc/openvpn/server.conf || echo "未找到路由配置"
-}
-
-final_config_check
-
-# 手动修复配置文件中的占位符
-manual_fix_placeholder() {
-    info "手动修复配置文件占位符..."
-    
-    # 直接检查并修复配置文件
-    if [ -f /etc/openvpn/server.conf ]; then
-        if grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
-            error "发现未替换的占位符，正在手动修复..."
-            
-            # 生成替换内容
-            if [[ -n "$SERVER_NETWORK" ]]; then
-                local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
-                local replacement="push \"route ${network_prefix}.0 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由"
-            else
-                local replacement="#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由"
-            fi
-            
-            # 直接替换
-            sed -i "s|SERVER_ROUTE_PLACEHOLDER|$replacement|g" /etc/openvpn/server.conf
-            
-            # 验证替换结果
-            if ! grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
-                success "占位符已成功替换"
-            else
-                error "占位符替换失败，手动编辑配置文件"
-                # 显示配置文件内容供调试
-                info "当前配置文件内容："
-                grep -n "SERVER_ROUTE_PLACEHOLDER\|push.*route" /etc/openvpn/server.conf || true
-            fi
-        else
-            success "配置文件中无占位符"
-        fi
-    else
-        error "配置文件不存在: /etc/openvpn/server.conf"
-    fi
-}
-
-manual_fix_placeholder
-
-# 验证配置文件并重启服务
-verify_and_restart() {
-    info "验证OpenVPN配置文件..."
-    
-    # 检查配置文件是否还有占位符
-    if grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
-        error "配置文件中仍有未替换的占位符，正在修复..."
-        
-        # 手动替换占位符
-        if [[ -n "$SERVER_NETWORK" ]]; then
-            local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
-            local replacement="push \"route ${network_prefix}.0 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由"
-        else
-            local replacement="#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由"
-        fi
-        
-        sed -i "s/SERVER_ROUTE_PLACEHOLDER/$replacement/" /etc/openvpn/server.conf
-        success "占位符已修复"
-    fi
-    
-    # 验证配置文件语法
-    if openvpn --config /etc/openvpn/server.conf --test-crypto 2>/dev/null; then
-        success "OpenVPN配置文件验证通过"
-    else
-        warn "配置文件验证失败，但继续尝试启动服务"
-    fi
-}
-
-verify_and_restart
-
 ##### vpn客户端配置文件（内嵌证书） #####
 info "生成客户端配置文件..."
 cat >/etc/openvpn/client/client.ovpn <<EOF
@@ -648,12 +501,7 @@ port 1194 # 服务器监听端口
 proto tcp # 支持TCP/udp
 remote $SERVER_IP # vpn服务器地址
 
-######## 客户端指定vpn服务器为默认网关 ########
-#redirect-gateway def1 # 默认客户端所有流量走vpn网关
-
-######## 客户端指定路由  ########
-#route-nopull     # 客户端连接openvpn后不从服务端拉取路由表
-#route 192.168.2.0 255.255.255.0 vpn_gateway # 使192.168.2.0/24网段,走vpn网关
+# 客户端路由配置（服务端已下发默认路由）
 
 # 断线自动重新连
 resolv-retry infinite
@@ -662,10 +510,7 @@ auth-nocache    # 密码不存内存
 auth-user-pass  # 输入密码认证
 #auth-user-pass pass.txt # 保存自动登录密码
 
-route-method exe
-# ns-cert-type server #弃用
 remote-cert-tls server
-route-delay 2
 verb 3
 
 # 内嵌CA证书
