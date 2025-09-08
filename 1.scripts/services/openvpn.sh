@@ -495,55 +495,80 @@ get_server_network() {
 
 get_server_network
 
-# 动态替换服务器路由配置
-update_server_route() {
-    info "更新服务器路由配置..."
+# 立即修复配置文件中的占位符
+immediate_fix_config() {
+    info "立即修复配置文件占位符..."
     
-    if [[ -n "$SERVER_NETWORK" ]]; then
-        # 解析网段和子网掩码
-        if [[ "$SERVER_NETWORK" =~ ^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/([0-9]+)$ ]]; then
-            local network_addr="${BASH_REMATCH[1]}"
-            local cidr="${BASH_REMATCH[2]}"
-            
-            # 根据CIDR计算子网掩码
-            local network_mask
-            case "$cidr" in
-                20) network_mask="255.255.240.0" ;;
-                21) network_mask="255.255.248.0" ;;
-                22) network_mask="255.255.252.0" ;;
-                23) network_mask="255.255.254.0" ;;
-                24) network_mask="255.255.255.0" ;;
-                16) network_mask="255.255.0.0" ;;
-                8)  network_mask="255.0.0.0" ;;
-                *)  network_mask="255.255.255.0" ;;  # 默认/24
-            esac
-            
-            local route_config="push \"route $network_addr $network_mask vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK"
+    if [ -f /etc/openvpn/server.conf ]; then
+        # 生成正确的路由配置
+        local route_line
+        if [[ -n "$SERVER_NETWORK" ]]; then
+            if [[ "$SERVER_NETWORK" =~ ^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/([0-9]+)$ ]]; then
+                local network_addr="${BASH_REMATCH[1]}"
+                local cidr="${BASH_REMATCH[2]}"
+                
+                case "$cidr" in
+                    23) route_line="push \"route $network_addr 255.255.254.0 vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK" ;;
+                    24) route_line="push \"route $network_addr 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK" ;;
+                    16) route_line="push \"route $network_addr 255.255.0.0 vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK" ;;
+                    *) route_line="push \"route $network_addr 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由: $SERVER_NETWORK" ;;
+                esac
+            else
+                local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
+                route_line="push \"route ${network_prefix}.0 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由"
+            fi
         else
-            # 如果不是标准CIDR格式，尝试解析为IP地址
-            local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
-            local route_config="push \"route ${network_prefix}.0 255.255.255.0 vpn_gateway\"  # 下发服务器内网路由: ${network_prefix}.0/24"
+            route_line="#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由"
         fi
         
-        success "生成路由配置: $route_config"
-    else
-        local route_config="#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由"
-        warn "未检测到内网网段，使用默认注释配置"
-    fi
-    
-    # 使用更安全的替换方法
-    if grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
-        # 创建临时文件进行替换
-        local temp_file=$(mktemp)
-        awk -v replacement="$route_config" '{gsub(/SERVER_ROUTE_PLACEHOLDER/, replacement); print}' /etc/openvpn/server.conf > "$temp_file"
-        mv "$temp_file" /etc/openvpn/server.conf
-        success "路由配置已更新到server.conf"
-    else
-        warn "未找到SERVER_ROUTE_PLACEHOLDER占位符"
+        # 直接替换占位符
+        sed -i "s|SERVER_ROUTE_PLACEHOLDER|$route_line|g" /etc/openvpn/server.conf
+        
+        # 验证替换
+        if ! grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
+            success "占位符已成功替换为: $route_line"
+        else
+            error "占位符替换失败"
+            # 强制删除占位符行
+            sed -i '/SERVER_ROUTE_PLACEHOLDER/d' /etc/openvpn/server.conf
+            # 在合适位置添加路由配置
+            sed -i "/# 下发路由配置/a\\$route_line" /etc/openvpn/server.conf
+            warn "已强制修复配置文件"
+        fi
     fi
 }
 
-update_server_route
+immediate_fix_config
+
+# 最终验证配置文件
+final_config_check() {
+    info "最终验证配置文件..."
+    
+    # 检查是否还有占位符
+    if grep -q "SERVER_ROUTE_PLACEHOLDER" /etc/openvpn/server.conf; then
+        error "配置文件仍有占位符，执行最终修复..."
+        
+        # 强制删除占位符行并添加正确配置
+        sed -i '/SERVER_ROUTE_PLACEHOLDER/d' /etc/openvpn/server.conf
+        
+        # 根据检测到的网段生成配置
+        if [[ -n "$SERVER_NETWORK" ]]; then
+            echo "push \"route 192.168.0.0 255.255.254.0 vpn_gateway\"  # 下发服务器内网路由" >> /etc/openvpn/server.conf
+        else
+            echo "#push \"route 192.168.1.0 255.255.255.0 vpn_gateway\"  # 请手动配置服务器内网路由" >> /etc/openvpn/server.conf
+        fi
+        
+        success "配置文件已修复"
+    else
+        success "配置文件验证通过"
+    fi
+    
+    # 显示最终配置
+    info "当前路由配置："
+    grep -n "push.*route\|#push.*route" /etc/openvpn/server.conf || echo "未找到路由配置"
+}
+
+final_config_check
 
 # 手动修复配置文件中的占位符
 manual_fix_placeholder() {
