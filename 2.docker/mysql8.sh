@@ -2,7 +2,7 @@
 ###
 # @Author: admin@attacker.club
 # @Date: 2022-09-14 21:38:54
-# @LastEditTime: 2024-06-30 23:18:01
+# @LastEditTime: 2025-09-09 18:51:06
 # @Description:
 ###
 
@@ -17,5 +17,5 @@ docker run \
     -d -p 3306:3306 --name mysql \
     -v $dataDir:/var/lib/mysql \
     -e MYSQL_ROOT_PASSWORD=$password \
-    mysql:8
+    registry.cn-hangzhou.aliyuncs.com/lghost/mysql:8
 echo "passwod: $password" >mysql.txt
