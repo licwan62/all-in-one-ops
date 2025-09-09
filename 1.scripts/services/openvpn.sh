@@ -236,8 +236,7 @@ push "dhcp-option DNS 223.5.5.5"   # 下发阿里DNS
 push "dhcp-option DNS 8.8.8.8"     # 下发Google DNS作为备用
 
 # 下发路由配置
-push "redirect-gateway def1"  # 下发默认路由（注释掉，避免所有流量走VPN）
-# push "route 192.168.0.0 255.255.255.0 vpn_gateway"  # 下发指定路由示例
+push "redirect-gateway def1"  # 下发默认路由，所有流量走VPN
 
 # 日志设置
 verb 3
@@ -269,7 +268,7 @@ configure_network() {
         info "IP转发配置已存在"
     fi
     
-    # 检查并添加MASQUERADE规则（避免重复）
+    # 添加通用MASQUERADE规则
     if ! iptables -t nat -C POSTROUTING -j MASQUERADE 2>/dev/null; then
         iptables -t nat -I POSTROUTING -j MASQUERADE
         success "已添加MASQUERADE防火墙规则"
