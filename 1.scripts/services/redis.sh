@@ -1,4 +1,12 @@
 Deploy(){
+###
+# @Author: Logan.Li
+# @Gitee: https://gitee.com/attacker
+# @email: admin@attacker.club
+# @Date: 2025-04-25 11:22:51
+# @LastEditTime: 2025-09-09 18:46:34
+# @Description: 
+###
         yum install redis -y
         sed -i 's/bind 127.0.0.1/bind 0.0.0.0/' /etc/redis.conf  #监听所有地址
         sed -i 's/daemonize no/daemonize yes/' /etc/redis.conf   # 是否以守护进程方式启动
@@ -24,11 +32,10 @@ systemctl enable redis
 systemctl start redis
 # 启动服务
 
-set_passwd(){
-        read -p 'set password:' pwd
-        grep requirepass /etc/redis.conf || echo "requirepass ${pwd}"  >>/etc/redis.conf
-        # 授权 ；redis-cli  -a xxxx 登入
-        systemctl restart redis
-}
+# set_passwd(){
+#         read -p 'set password:' pwd
+#         grep requirepass /etc/redis.conf || echo "requirepass ${pwd}"  >>/etc/redis.conf
+#         # 授权 ；redis-cli  -a xxxx 登入
+#         systemctl restart redis
+# }
 which  redis-cli  &> /dev/null &&  echo "redis-cli 已安装"|| Deploy
-set_passwd
