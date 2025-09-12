@@ -2,7 +2,7 @@
 ###
 # @Author: Logan.Li
 # @Date: 2022-07-30 18:03:20
-# @LastEditTime: 2025-09-05 10:10:02
+# @LastEditTime: 2025-09-12 19:50:21
 # @Description: 安装Oracle JDK 17脚本
 ###
 # curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/jdk17.sh |bash
@@ -89,12 +89,12 @@ select_mirror() {
 # 选择镜像源
 select_mirror
 
-# 检查是否已安装
-if [ -d "$JDK_DIR" ] && [ -x "$JDK_DIR/bin/java" ]; then
-    info "JDK 17 已安装在 $JDK_DIR 目录"
-    "$JDK_DIR/bin/java" -version
-    exit 0
-fi
+# # 检查是否已安装
+# if [ -d "$JDK_DIR" ] && [ -x "$JDK_DIR/bin/java" ]; then
+#     info "JDK 17 已安装在 $JDK_DIR 目录"
+#     "$JDK_DIR/bin/java" -version
+#     exit 0
+# fi
 
 # 创建安装目录
 info "创建安装目录 $JDK_DIR"

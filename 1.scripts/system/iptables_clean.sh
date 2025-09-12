@@ -3,8 +3,9 @@
 # @Author: 以谁为师
 # @Website: attacker.club
 # @Date: 2020-08-26 11:42:48
-# @LastEditTime: 2020-08-26 11:43:23
+# @LastEditTime: 2025-09-10 17:26:31
 # @Description:
+# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/system/iptables_clean.sh | bash
 ###
 
 ####---- 清空iptables策略 ----####
