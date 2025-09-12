@@ -2,7 +2,7 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-09 00:53:00
-# @LastEditTime: 2025-09-09 00:53:00
+# @LastEditTime: 2025-09-12 19:59:36
 # @Description: NVM (Node Version Manager) 安装脚本
 # @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux 2/Amazon Linux 2023/Debian/Ubuntu
 ###
@@ -95,7 +95,7 @@ install_nvm() {
     local nvm_url
     if is_china; then
         info "使用GitHub镜像源"
-        nvm_url="https://ghproxy.com/https://github.com/nvm-sh/nvm/archive/refs/tags/v${NVM_VERSION}.tar.gz"
+        nvm_url="https://github.com/nvm-sh/nvm/archive/refs/tags/v${NVM_VERSION}.tar.gz"
     else
         info "使用GitHub官方源"
         nvm_url="https://github.com/nvm-sh/nvm/archive/refs/tags/v${NVM_VERSION}.tar.gz"
