@@ -1,0 +1,33 @@
+
+# 获取对应的EC2实例ID
+INSTANCE_ID=$(aws ec2 describe-instances \
+    --filters "Name=private-dns-name,Values=ip-192-168-8-136.ap-northeast-1.compute.internal" \
+    --query 'Reservations[*].Instances[*].InstanceId' \
+    --output text)
+
+# 从Auto Scaling组删除实例
+aws autoscaling terminate-instance-in-auto-scaling-group \
+    --instance-id $INSTANCE_ID \
+    --no-should-decrement-desired-capacity
+
+
+
+
+curl 'http://cfd-internal.coinqtest.link/api/quote/rates?c_token=X8aIRCLAqO9fj0Lc4WIAaumcfSDOpTD0' \
+  -H 'Accept: */*' \
+  -H 'Connection: keep-alive' \
+  -b '_ga=GA1.1.1396631406.1756878771; au_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5NzgzNTA1NyIsIl90aW1lIjoxNzU3NDA2MTA4MzM5LCJfciI6IjFXendraW1TSnpBSiIsIl9wIjoiZTc2MjBhNjQyMGE2MDJmOTY5OWVmYzlkMjJhNWRhOTQifQ.QAajFcYkUfcUdmYihtKKcBmu-iidz17oVjeYNVtaBIc; user_id=97835057; account_id=1951816500358780417; c_token=X8aIRCLAqO9fj0Lc4WIAaumcfSDOpTD0; _ga_YFKNQX5E65=GS2.1.s1757474188$o13$g1$t1757474211$j37$l0$h0; locale=zh-cn; device=d0ef1e6a26891fc1b30d2fe88cee999e; _ga_PW8VRPX27E=GS2.1.s1757487946$o18$g1$t1757487946$j60$l0$h1418778140' \
+  -H 'Origin: http://cfd-internal.coinqtest.link' \
+  -H 'Referer: http://cfd-internal.coinqtest.link/finance/recent' \
+  -H 'Sec-Fetch-Dest: empty' \
+  -H 'Sec-Fetch-Mode: cors' \
+  -H 'Sec-Fetch-Site: same-origin' \
+  -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36' \
+  -H 'accept-language: zh-cn' \
+  -H 'content-type: application/x-www-form-urlencoded' \
+  -H 'sec-ch-ua: "Not;A=Brand";v="99", "Google Chrome";v="139", "Chromium";v="139"' \
+  -H 'sec-ch-ua-mobile: ?0' \
+  -H 'sec-ch-ua-platform: "Windows"' \
+  -H 'timezone: GMT+0800' \
+  -H 'x-requested-with: XMLHttpRequest' \
+  --data-raw 'tokens=AAVE,AMAX,BNB,BTC,ETH,LINK,PEPE,ROSE_TEST,SOL,TRX,USDT,XRP&legalCoins=BTC,USDT,USD,HKD,AAVE,AMAX,BNB,ETH,LINK,PEPE,ROSE_TEST,SOL,TRX,XRP,CAD,NZD,CHF,JPY,GBP,AUD'

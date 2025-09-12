@@ -1,6 +1,6 @@
 services:
   nacos:
-    image: docker push opsx-registry.cn-hangzhou.cr.aliyuncs.com/base/nacos-server:v2.1.2
+    image: opsx-registry.cn-hangzhou.cr.aliyuncs.com/base/nacos-server:v2.1.2
     container_name: nacos
     ports:
       - "8848:8848"
