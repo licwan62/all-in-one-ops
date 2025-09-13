@@ -94,8 +94,8 @@ install_nvm() {
     # 选择下载源
     local nvm_url
     if is_china; then
-        info "使用GitHub镜像源"
-        nvm_url="https://github.com/nvm-sh/nvm/archive/refs/tags/v${NVM_VERSION}.tar.gz"
+        info "使用阿里云OSS国内源"
+        nvm_url="https://l-ops.oss-cn-hangzhou.aliyuncs.com/nvm-${NVM_VERSION}.tar.gz"
     else
         info "使用GitHub官方源"
         nvm_url="https://github.com/nvm-sh/nvm/archive/refs/tags/v${NVM_VERSION}.tar.gz"
