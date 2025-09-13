@@ -5,7 +5,7 @@ set -e
 
 # 配置参数
 REDIS_VERSION="6.2.13"
-REDIS_PASSWORD="redis@pwdoAo"  # 请修改为强密码
+# REDIS_PASSWORD="redis@pwdoAo"  # 请修改为强密码
 REDIS_PORTS=(6001 6002 6003 6004 6005 6006)
 CLUSTER_REPLICAS=1
 SSH_USER="root"  # 使用root用户执行
@@ -158,8 +158,6 @@ maxmemory 2gb
 maxmemory-policy allkeys-lru
 tls-cluster no
 tls-replication no
-requirepass "${REDIS_PASSWORD}"
-masterauth "${REDIS_PASSWORD}"
 CONF_EOF
 
 mkdir -p /opt/redis/data/${port}
@@ -215,8 +213,8 @@ create_cluster() {
     local nodes=$1
     log_info "创建Redis集群..."
     
-    # 构建redis-cli命令
-    local cluster_cmd="/usr/local/bin/redis-cli -a \"${REDIS_PASSWORD}\" --cluster create ${nodes} --cluster-replicas ${CLUSTER_REPLICAS} --cluster-yes"
+    # 构建redis-cli命令 -a \"${REDIS_PASSWORD}\"
+     local cluster_cmd="/usr/local/bin/redis-cli  --cluster create ${nodes} --cluster-replicas ${CLUSTER_REPLICAS} --cluster-yes"
     
     # 在第一台服务器上执行集群创建命令
     ssh ${SSH_USER}@${SERVER_LIST[0]} "${cluster_cmd}"
@@ -230,13 +228,13 @@ verify_cluster() {
     
     ssh ${SSH_USER}@${server} << EOF
 echo "集群信息:"
-/usr/local/bin/redis-cli -a "${REDIS_PASSWORD}" -c -p ${port} cluster info
+/usr/local/bin/redis-cli -c -p ${port} cluster info
 
 echo -e "\n节点信息:"
-/usr/local/bin/redis-cli -a "${REDIS_PASSWORD}" -c -p ${port} cluster nodes
+/usr/local/bin/redis-cli -c -p ${port} cluster nodes
 
 echo -e "\n测试集群操作:"
-/usr/local/bin/redis-cli -a "${REDIS_PASSWORD}" -c -p ${port} << REDIS_EOF
+/usr/local/bin/redis-cli -c -p ${port} << REDIS_EOF
 set test_key "集群测试值"
 get test_key
 REDIS_EOF
