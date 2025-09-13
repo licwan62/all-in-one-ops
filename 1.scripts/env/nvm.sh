@@ -2,8 +2,8 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-09 00:53:00
-# @LastEditTime: 2025-09-12 19:59:36
-# @Description: NVM (Node Version Manager) 安装脚本
+# @LastEditTime: 2025-09-13 20:05:30
+# @Description: NVM (Node Version Manager) 安装脚本!
 # @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux 2/Amazon Linux 2023/Debian/Ubuntu
 ###
 # curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/nvm.sh | bash
