@@ -2,6 +2,7 @@ services:
   nacos:
     image: opsx-registry.cn-hangzhou.cr.aliyuncs.com/base/nacos-server:v2.1.2
     container_name: nacos
+    restart: always
     ports:
       - "8848:8848"
       - "9555:9555"

@@ -3,10 +3,11 @@
 # @Author: Logan.Li
 # @Gitee: https://gitee.com/attacker
 # @email: admin@attacker.club
-# @Date: 2025-09-05 14:38:11
-# @LastEditTime: 2025-09-05 14:38:21
+# @Date: 2025-09-06 11:43:23
+# @LastEditTime: 2025-09-25 17:57:37
 # @Description: 
 ###
+
 current_ip=$(hostname -I | awk '{print $1}')
 echo "Kuboard IP: $current_ip"
 sudo docker run -d \

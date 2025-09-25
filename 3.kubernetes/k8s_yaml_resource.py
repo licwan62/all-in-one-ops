@@ -84,18 +84,78 @@ def sanitize_resource(obj, resource_type):
             del ordered_obj['spec']['ipFamilyPolicy']
     
     elif resource_type == 'Deployment':
+        # 清理Deployment级别的默认字段
+        deployment_defaults = ['revisionHistoryLimit', 'progressDeadlineSeconds']
+        for field in deployment_defaults:
+            if field in ordered_obj['spec']:
+                # revisionHistoryLimit默认值是10，progressDeadlineSeconds默认值是600
+                if ((field == 'revisionHistoryLimit' and ordered_obj['spec'][field] == 10) or
+                    (field == 'progressDeadlineSeconds' and ordered_obj['spec'][field] == 600)):
+                    del ordered_obj['spec'][field]
+        
+        # 清理strategy字段
         if 'strategy' in ordered_obj['spec']:
-            # 保留strategy但移除不需要的字段
             strategy = ordered_obj['spec']['strategy']
-            if 'rollingUpdate' in strategy:
-                rolling_update = strategy['rollingUpdate']
-                if 'maxUnavailable' in rolling_update:
-                    del rolling_update['maxUnavailable']
-                if 'maxSurge' in rolling_update:
-                    del rolling_update['maxSurge']
-                # 如果rollingUpdate为空，则删除
-                if not rolling_update:
-                    del strategy['rollingUpdate']
+            # 如果strategy只有type且为RollingUpdate（默认值），则删除整个strategy
+            if (len(strategy) == 1 and 
+                strategy.get('type') == 'RollingUpdate'):
+                del ordered_obj['spec']['strategy']
+            else:
+                # 保留strategy但移除不需要的字段
+                if 'rollingUpdate' in strategy:
+                    rolling_update = strategy['rollingUpdate']
+                    if 'maxUnavailable' in rolling_update:
+                        del rolling_update['maxUnavailable']
+                    if 'maxSurge' in rolling_update:
+                        del rolling_update['maxSurge']
+                    # 如果rollingUpdate为空，则删除
+                    if not rolling_update:
+                        del strategy['rollingUpdate']
+        
+        # 清理Pod模板中的默认字段
+        if 'template' in ordered_obj['spec']:
+            # 清理Pod模板的annotations
+            if ('metadata' in ordered_obj['spec']['template'] and 
+                'annotations' in ordered_obj['spec']['template']['metadata']):
+                pod_annotations = ordered_obj['spec']['template']['metadata']['annotations']
+                for ann in annotations_to_remove:
+                    pod_annotations.pop(ann, None)
+                
+                # 如果Pod模板的annotations为空，则删除该字段
+                if not pod_annotations:
+                    del ordered_obj['spec']['template']['metadata']['annotations']
+            
+            # 清理Pod spec
+            if 'spec' in ordered_obj['spec']['template']:
+                pod_spec = ordered_obj['spec']['template']['spec']
+                
+                # 清理Pod级别的默认字段
+                pod_defaults = {
+                    'dnsPolicy': 'ClusterFirst',
+                    'restartPolicy': 'Always', 
+                    'schedulerName': 'default-scheduler',
+                    'terminationGracePeriodSeconds': 30
+                }
+                
+                for field, default_value in pod_defaults.items():
+                    if field in pod_spec and pod_spec[field] == default_value:
+                        del pod_spec[field]
+                
+                # 清理空的securityContext
+                if 'securityContext' in pod_spec and not pod_spec['securityContext']:
+                    del pod_spec['securityContext']
+                
+                # 清理容器中的默认字段
+                if 'containers' in pod_spec:
+                    for container in pod_spec['containers']:
+                        container_defaults = {
+                            'terminationMessagePath': '/dev/termination-log',
+                            'terminationMessagePolicy': 'File'
+                        }
+                        
+                        for field, default_value in container_defaults.items():
+                            if field in container and container[field] == default_value:
+                                del container[field]
     
     # 移除status字段和其他不需要的字段
     if 'status' in obj_yaml:
@@ -134,7 +194,7 @@ def export_resources():
     # 按命名空间和组织资源
     namespace_resources = {}
     
-    # 处理Deployment和Service
+    # 处理Deployment
     for dep in all_deployments:
         namespace = dep.metadata.namespace
         dep_name = dep.metadata.name
@@ -145,20 +205,16 @@ def export_resources():
         # 清理并添加Deployment
         cleaned_dep = sanitize_resource(dep, 'Deployment')
         namespace_resources[namespace]['deployments'][dep_name] = cleaned_dep
+    
+    # 处理所有Service（避免重复处理）
+    for svc in all_services:
+        namespace = svc.metadata.namespace
+        if namespace not in namespace_resources:
+            namespace_resources[namespace] = {'deployments': {}, 'services': {}, 'ingresses': {}}
         
-        # 查找匹配的Service
-        pod_labels = dep.spec.template.metadata.labels
-        matched_svcs = [
-            svc for svc in all_services 
-            if svc.metadata.namespace == namespace
-            and svc.spec.selector 
-            and all(pod_labels.get(k) == v for k, v in svc.spec.selector.items())
-        ]
-        
-        # 清理并添加匹配的Service
-        for svc in matched_svcs:
-            cleaned_svc = sanitize_resource(svc, 'Service')
-            namespace_resources[namespace]['services'][svc.metadata.name] = cleaned_svc
+        # 清理并添加Service
+        cleaned_svc = sanitize_resource(svc, 'Service')
+        namespace_resources[namespace]['services'][svc.metadata.name] = cleaned_svc
     
     # 处理Ingress
     for ingress in all_ingresses:
@@ -176,16 +232,41 @@ def export_resources():
         ns_deployments_dir = os.path.join(deployments_dir, namespace)
         os.makedirs(ns_deployments_dir, exist_ok=True)
         
+        # 记录已导出的Service，避免重复
+        exported_services = set()
+        
         # 导出每个Deployment及其相关Service
         for dep_name, deployment in resources['deployments'].items():
+            # 获取Deployment的Pod标签
+            pod_labels = deployment.get('spec', {}).get('template', {}).get('metadata', {}).get('labels', {})
+            
             # 查找与此Deployment相关的Service
             related_services = []
-            for svc_name, service in resources['services'].items():
-                # 简单匹配：Service名称包含Deployment名称
-                if dep_name in svc_name:
-                    related_services.append(service)
             
-            # 组合Deployment和Service
+            # 方法1：通过selector匹配（最准确）
+            for svc_name, service in resources['services'].items():
+                if svc_name in exported_services:
+                    continue
+                    
+                svc_selector = service.get('spec', {}).get('selector', {})
+                if svc_selector:
+                    # 检查Service的selector是否匹配Deployment的Pod标签
+                    if all(pod_labels.get(k) == v for k, v in svc_selector.items()):
+                        related_services.append(service)
+                        exported_services.add(svc_name)
+            
+            # 方法2：通过名称精确匹配（作为补充）
+            for svc_name, service in resources['services'].items():
+                if svc_name in exported_services:
+                    continue
+                    
+                # 只有在Service名称完全等于Deployment名称时才匹配
+                # 避免 bos-admin 匹配到 bos-admin-web 这种情况
+                if svc_name == dep_name:
+                    related_services.append(service)
+                    exported_services.add(svc_name)
+            
+            # 组合Deployment和相关Service
             combined_resources = [deployment]
             combined_resources.extend(related_services)
             
@@ -197,15 +278,9 @@ def export_resources():
             with open(filepath, 'w') as f:
                 yaml.dump_all(combined_resources, f, default_flow_style=False, sort_keys=False, explicit_start=True)
             
-            print(f"Exported {len(combined_resources)} resources to {filepath}")
+            print(f"导出 {len(combined_resources)} 个资源到 {filepath}")
         
         # 导出没有关联Deployment的独立Service
-        exported_services = set()
-        for deployment_name in resources['deployments']:
-            for svc_name in resources['services']:
-                if deployment_name in svc_name:
-                    exported_services.add(svc_name)
-        
         for svc_name, service in resources['services'].items():
             if svc_name not in exported_services:
                 filename = f"{svc_name}.yaml"
@@ -214,7 +289,7 @@ def export_resources():
                 with open(filepath, 'w') as f:
                     yaml.dump(service, f, default_flow_style=False, sort_keys=False)
                 
-                print(f"Exported standalone Service to {filepath}")
+                print(f"导出独立Service到 {filepath}")
     
     # 导出Ingress到ingress目录
     for namespace, resources in namespace_resources.items():
@@ -231,7 +306,7 @@ def export_resources():
                 with open(filepath, 'w') as f:
                     yaml.dump(ingress, f, default_flow_style=False, sort_keys=False)
                 
-                print(f"Exported Ingress to {filepath}")
+                print(f"导出Ingress到 {filepath}")
 
 if __name__ == "__main__":
     export_resources()
