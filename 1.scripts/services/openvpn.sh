@@ -214,58 +214,55 @@ tar zxf openvpn.tar.gz
 chmod +x checkpwd.sh
 
 ##### openvpn配置文件 #####
-# 为 openvpn-server@.service 模板创建适配的配置文件
 cat >/etc/openvpn/server.conf <<EOF
-# 基本设置
-port 1194
-proto tcp
-dev tun
+user openvpn
+group openvpn
 
-# 证书和密钥文件
+# 选择协议和端口
+proto tcp  # 支持TCP/UDP
+port 1194  # 服务器监听端口
+
+# VPN通道类型
+dev tun    # 支持创建TUN路由IP通道或TAP以太网通道
+
+# 保持连接
+keepalive 10 120  # 保持连接的时间
+max-clients 100  # 设置最大客户端数
+
+# 持久性设置
+persist-key  # 通过keepalive检测超时后，重新启动VPN，不重新读取keys，保留第一次使用的keys
+persist-tun  # 检测超时后，重新启动VPN，一直保持TUN是linkup的。否则网络会先linkdown然后再linkup
+duplicate-cn # 允许多个客户端使用相同的公共证书登录
+
+# 证书和认证设置
 ca ca.crt
 cert server.crt
 key server.key
 dh dh.pem
 
-# 网络配置
-server 10.8.0.0 255.255.255.0
-ifconfig-pool-persist ipp.txt
-
-# 客户端配置推送
-push "redirect-gateway def1 bypass-dhcp"
-push "dhcp-option DNS 223.5.5.5"
-push "dhcp-option DNS 8.8.8.8"
-
-# 静态路由下发参考（如果需要下发特定内网网段路由）
-# push "route 192.168.0.0 255.255.0.0"  # 下发到 192.168.0.0/16 网段的路由
-# push "route 10.0.0.0 255.0.0.0"      # 下发到 10.0.0.0/8 网段的路由
-# push "route 172.16.0.0 255.240.0.0"  # 下发到 172.16.0.0/12 网段的路由
-
-# 客户端配置
-keepalive 10 120
-max-clients 100
-
-# 权限和安全
-user openvpn
-group openvpn
-persist-key
-persist-tun
-duplicate-cn
-
-# 用户名密码认证
+# 用户名和密码方式登录
 script-security 3
 verify-client-cert none
 username-as-common-name
 auth-user-pass-verify /etc/openvpn/checkpwd.sh via-env
 
-# 加密设置（与 openvpn-server@.service 兼容）
-cipher AES-256-GCM
-ncp-ciphers AES-256-GCM:AES-128-GCM:AES-256-CBC:AES-128-CBC
+ifconfig-pool-persist ipp.txt 
+server 10.8.0.0 255.255.255.0  # VPN客户端网段
+push "dhcp-option DNS 223.5.5.5"   # 下发阿里DNS
+push "dhcp-option DNS 8.8.8.8"     # 下发Google DNS作为备用
+
+# 下发路由配置
+push "redirect-gateway def1"  # 下发默认路由，所有流量走VPN
+# 静态路由下发参考（如果需要下发特定内网网段路由）
+# push "route 192.168.0.0 255.255.0.0"  # 下发到 192.168.0.0/16 网段的路由
+# push "route 10.0.0.0 255.0.0.0"      # 下发到 10.0.0.0/8 网段的路由
+# push "route 172.16.0.0 255.240.0.0"  # 下发到 172.16.0.0/12 网段的路由
 
 # 日志设置
 verb 3
-mute 20
-status-version 2
+log /etc/openvpn/openvpn.log
+log-append /etc/openvpn/openvpn.log
+status /etc/openvpn/openvpn-status.log
 
 EOF
 
@@ -566,14 +563,18 @@ start_openvpn_service() {
         fi
         
         # 尝试手动启动
-        warn "尝试手动启动 OpenVPN..."
+        warn "systemd 服务启动失败，尝试手动启动 OpenVPN..."
+        warn "手动启动命令: nohup openvpn --config /etc/openvpn/server.conf --daemon &"
         nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
         sleep 2
         
         if pgrep -x "openvpn" > /dev/null; then
             success "OpenVPN 已通过手动方式启动"
+            info "如需停止服务，请使用: pkill openvpn"
+            info "如需重启服务，请使用: pkill openvpn && nohup openvpn --config /etc/openvpn/server.conf --daemon &"
         else
-            error "OpenVPN 手动启动也失败，请检查上述问题并手动修复"
+            error "OpenVPN 手动启动也失败，请检查配置文件: /etc/openvpn/server.conf"
+            error "可以尝试手动运行: openvpn --config /etc/openvpn/server.conf"
             return 1
         fi
     fi
