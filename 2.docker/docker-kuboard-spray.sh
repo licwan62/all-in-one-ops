@@ -5,8 +5,10 @@
 # @Gitee: https://gitee.com/attacker
 # @email: admin@attacker.club
 # @Date: 2025-09-25 17:57:23
-# @LastEditTime: 2025-09-25 17:57:30
+# @LastEditTime: 2025-09-25 18:28:14
 # @Description: 
+# wget https://gitee.com/attacker/All-In-One-Ops/raw/master/2.docker/docker-kuboard-spray.sh
+# bash docker-kuboard-spray.sh
 ###
 docker run -d \
   --privileged \

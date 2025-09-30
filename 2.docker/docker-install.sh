@@ -1,4 +1,6 @@
 #!/bin/bash
+# wget https://gitee.com/attacker/All-In-One-Ops/raw/master/2.docker/docker-install.sh
+# bash docker-install.sh
 
 # 定义日志文件路径
 LOG_FILE="/var/log/docker_install.log"

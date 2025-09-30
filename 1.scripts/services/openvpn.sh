@@ -2,9 +2,9 @@
 ###
 # @Author: Logan.Li
 # @Date: 2025-09-09 01:28:00
-# @LastEditTime: 2025-09-09 02:40:38
+# @LastEditTime: 2025-09-30 14:45:00
 # @Description: OpenVPN服务安装脚本
-# @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Fedora/Amazon Linux/Oracle Linux/Debian/Ubuntu/Mint/Kali/SUSE/openSUSE/Arch/Manjaro/Alpine
+# @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Fedora/Amazon Linux/Oracle Linux/Debian/Ubuntu/Mint/Kali/SUSE/openSUSE/Arch/Manjaro/Alpine/Aliyun Linux
 ###
 # curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/services/openvpn.sh |bash
 
@@ -32,6 +32,14 @@ detect_os() {
         OS=$ID
         OS_VERSION=$VERSION_ID
         OS_CODENAME=$VERSION_CODENAME
+        
+        # 处理阿里云Linux特殊情况
+        if [[ "$OS" == "alinux" || "$OS" == "aliyun" ]]; then
+            # 将alinux映射为更通用的系统类型
+            OS_ORIGINAL=$OS
+            OS="aliyun"
+            info "检测到阿里云Linux系统: $OS_ORIGINAL $OS_VERSION，将使用兼容模式"
+        fi
     elif [[ -f /etc/redhat-release ]]; then
         OS="rhel"
         OS_VERSION=$(grep -oE '[0-9]+\.[0-9]+' /etc/redhat-release | head -1)
@@ -52,7 +60,7 @@ detect_os() {
 # 获取包管理器
 get_package_manager() {
     case "$OS" in
-        "rhel"|"centos"|"rocky"|"almalinux"|"fedora"|"amzn"|"ol")
+        "rhel"|"centos"|"rocky"|"almalinux"|"fedora"|"amzn"|"ol"|"aliyun")
             if command -v dnf &> /dev/null; then
                 PKG_MANAGER="dnf"
             elif command -v yum &> /dev/null; then
@@ -97,7 +105,7 @@ get_package_manager() {
             ;;
         *)
             error "不支持的操作系统: $OS"
-            info "支持的系统: RHEL/CentOS/Rocky/AlmaLinux/Fedora/Amazon Linux/Oracle Linux/Debian/Ubuntu/Mint/Kali/SUSE/openSUSE/Arch/Manjaro/Alpine"
+            info "支持的系统: RHEL/CentOS/Rocky/AlmaLinux/Fedora/Amazon Linux/Oracle Linux/Debian/Ubuntu/Mint/Kali/SUSE/openSUSE/Arch/Manjaro/Alpine/Aliyun Linux"
             exit 1
             ;;
     esac
@@ -284,6 +292,12 @@ configure_network() {
                 iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
             fi
             ;;
+        "aliyun")
+            # 阿里云Linux保存规则
+            if command -v iptables-save &> /dev/null; then
+                iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+            fi
+            ;;
         "debian"|"ubuntu"|"linuxmint"|"kali")
             # Debian系列保存规则
             if command -v iptables-persistent &> /dev/null || command -v netfilter-persistent &> /dev/null; then
@@ -313,6 +327,16 @@ start_openvpn_service() {
             # Alpine Linux使用OpenRC
             rc-update add openvpn default 2>/dev/null || true
             rc-service openvpn start 2>/dev/null || service openvpn start
+            ;;
+        "aliyun")
+            # 阿里云Linux使用systemd
+            if command -v systemctl &> /dev/null; then
+                systemctl enable openvpn@server
+                systemctl restart openvpn@server
+            else
+                # 备用方案：使用service命令
+                service openvpn start
+            fi
             ;;
         *)
             # 其他系统使用systemd
