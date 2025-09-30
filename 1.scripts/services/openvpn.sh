@@ -322,6 +322,17 @@ configure_network
 start_openvpn_service() {
     info "启动OpenVPN服务..."
     
+    # 检查可用的服务单元文件
+    check_service_unit() {
+        local service_name="$1"
+        if command -v systemctl &> /dev/null; then
+            if systemctl list-unit-files | grep -q "$service_name"; then
+                return 0  # 服务单元存在
+            fi
+        fi
+        return 1  # 服务单元不存在
+    }
+    
     case "$OS" in
         "alpine")
             # Alpine Linux使用OpenRC
@@ -329,28 +340,104 @@ start_openvpn_service() {
             rc-service openvpn start 2>/dev/null || service openvpn start
             ;;
         "aliyun")
-            # 阿里云Linux使用systemd
+            # 阿里云Linux使用systemd，但需要检查服务单元文件
             if command -v systemctl &> /dev/null; then
-                systemctl enable openvpn@server
-                systemctl restart openvpn@server
+                # 检查不同的服务单元名称
+                if check_service_unit "openvpn@server.service"; then
+                    info "使用 openvpn@server 服务单元"
+                    systemctl enable openvpn@server
+                    systemctl restart openvpn@server
+                elif check_service_unit "openvpn-server@server.service"; then
+                    info "使用 openvpn-server@server 服务单元"
+                    systemctl enable openvpn-server@server
+                    systemctl restart openvpn-server@server
+                elif check_service_unit "openvpn.service"; then
+                    info "使用 openvpn 服务单元"
+                    systemctl enable openvpn
+                    systemctl restart openvpn
+                else
+                    warn "未找到 OpenVPN 服务单元文件，尝试使用传统方式启动"
+                    # 尝试创建一个基本的服务配置
+                    create_basic_service_unit
+                    # 备用方案：使用service命令
+                    service openvpn start || {
+                        warn "使用 service 命令启动失败，尝试直接运行 openvpn"
+                        nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
+                    }
+                fi
             else
                 # 备用方案：使用service命令
-                service openvpn start
+                service openvpn start || {
+                    warn "使用 service 命令启动失败，尝试直接运行 openvpn"
+                    nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
+                }
             fi
             ;;
         *)
             # 其他系统使用systemd
             if command -v systemctl &> /dev/null; then
-                systemctl enable openvpn@server
-                systemctl restart openvpn@server
+                # 检查不同的服务单元名称
+                if check_service_unit "openvpn@server.service"; then
+                    systemctl enable openvpn@server
+                    systemctl restart openvpn@server
+                elif check_service_unit "openvpn-server@server.service"; then
+                    systemctl enable openvpn-server@server
+                    systemctl restart openvpn-server@server
+                elif check_service_unit "openvpn.service"; then
+                    systemctl enable openvpn
+                    systemctl restart openvpn
+                else
+                    warn "未找到 OpenVPN 服务单元文件，尝试使用传统方式启动"
+                    service openvpn start || {
+                        warn "使用 service 命令启动失败，尝试直接运行 openvpn"
+                        nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
+                    }
+                fi
             else
                 # 备用方案：使用service命令
-                service openvpn start
+                service openvpn start || {
+                    warn "使用 service 命令启动失败，尝试直接运行 openvpn"
+                    nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
+                }
             fi
             ;;
     esac
     
-    success "OpenVPN服务已启动"
+    # 创建基本的服务单元文件（如果需要）
+    create_basic_service_unit() {
+        if [ ! -d "/etc/systemd/system" ]; then
+            return 1
+        fi
+        
+        info "创建基本的 OpenVPN 服务单元文件"
+        cat > /etc/systemd/system/openvpn.service <<EOF
+[Unit]
+Description=OpenVPN service
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/openvpn --config /etc/openvpn/server.conf
+WorkingDirectory=/etc/openvpn
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        
+        systemctl daemon-reload
+        systemctl enable openvpn
+        systemctl restart openvpn
+        return 0
+    }
+    
+    # 验证服务是否成功启动
+    sleep 2
+    if pgrep -x "openvpn" > /dev/null; then
+        success "OpenVPN服务已成功启动"
+    else
+        warn "OpenVPN服务可能未正常启动，请检查日志"
+    fi
 }
 
 start_openvpn_service
