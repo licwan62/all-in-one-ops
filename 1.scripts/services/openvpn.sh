@@ -32,6 +32,7 @@ detect_os() {
         OS=$ID
         OS_VERSION=$VERSION_ID
         OS_CODENAME=$VERSION_CODENAME
+        OS_LIKE=$ID_LIKE
         
         # 处理阿里云Linux特殊情况
         if [[ "$OS" == "alinux" || "$OS" == "aliyun" ]]; then
@@ -39,6 +40,13 @@ detect_os() {
             OS_ORIGINAL=$OS
             OS="aliyun"
             info "检测到阿里云Linux系统: $OS_ORIGINAL $OS_VERSION，将使用兼容模式"
+        # 检查ID_LIKE字段，处理类似RHEL的系统
+        elif [[ -n "$OS_LIKE" && "$OS_LIKE" =~ (rhel|fedora|centos) ]]; then
+            info "检测到类 RHEL 系统: $OS (兼容性: $OS_LIKE)"
+            # 保存原始系统类型
+            OS_ORIGINAL=$OS
+            # 如果是类似 RHEL 的系统，则使用 rhel 兼容模式
+            OS="rhel"
         fi
     elif [[ -f /etc/redhat-release ]]; then
         OS="rhel"
@@ -245,6 +253,10 @@ push "dhcp-option DNS 8.8.8.8"     # 下发Google DNS作为备用
 
 # 下发路由配置
 push "redirect-gateway def1"  # 下发默认路由，所有流量走VPN
+# 静态路由下发参考（如果需要下发特定内网网段路由）
+# push "route 192.168.0.0 255.255.0.0"  # 下发到 192.168.0.0/16 网段的路由
+# push "route 10.0.0.0 255.0.0.0"      # 下发到 10.0.0.0/8 网段的路由
+# push "route 172.16.0.0 255.240.0.0"  # 下发到 172.16.0.0/12 网段的路由
 
 # 日志设置
 verb 3
@@ -318,6 +330,34 @@ configure_network() {
 configure_network
 
 ##### 服务启动 #####
+# 创建基本的服务单元文件（如果需要）
+create_basic_service_unit() {
+    if [ ! -d "/etc/systemd/system" ]; then
+        return 1
+    fi
+    
+    info "创建基本的 OpenVPN 服务单元文件"
+    cat > /etc/systemd/system/openvpn.service <<EOF
+[Unit]
+Description=OpenVPN service
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/openvpn --config /etc/openvpn/server.conf
+WorkingDirectory=/etc/openvpn
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    
+    systemctl daemon-reload
+    systemctl enable openvpn
+    systemctl restart openvpn
+    return 0
+}
+
 # 根据系统类型启动服务
 start_openvpn_service() {
     info "启动OpenVPN服务..."
@@ -342,28 +382,39 @@ start_openvpn_service() {
         "aliyun")
             # 阿里云Linux使用systemd，但需要检查服务单元文件
             if command -v systemctl &> /dev/null; then
-                # 检查不同的服务单元名称
-                if check_service_unit "openvpn@server.service"; then
-                    info "使用 openvpn@server 服务单元"
-                    systemctl enable openvpn@server
-                    systemctl restart openvpn@server
-                elif check_service_unit "openvpn-server@server.service"; then
+                # 检查不同的服务单元名称，优先使用 openvpn-server@server.service
+                if check_service_unit "openvpn-server@server.service"; then
                     info "使用 openvpn-server@server 服务单元"
                     systemctl enable openvpn-server@server
                     systemctl restart openvpn-server@server
+                elif check_service_unit "openvpn@server.service"; then
+                    info "使用 openvpn@server 服务单元"
+                    systemctl enable openvpn@server
+                    systemctl restart openvpn@server
                 elif check_service_unit "openvpn.service"; then
                     info "使用 openvpn 服务单元"
                     systemctl enable openvpn
                     systemctl restart openvpn
                 else
-                    warn "未找到 OpenVPN 服务单元文件，尝试使用传统方式启动"
-                    # 尝试创建一个基本的服务配置
-                    create_basic_service_unit
-                    # 备用方案：使用service命令
-                    service openvpn start || {
-                        warn "使用 service 命令启动失败，尝试直接运行 openvpn"
-                        nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
-                    }
+                    # 检查是否有模板服务文件
+                    if [ -f "/usr/lib/systemd/system/openvpn-server@.service" ]; then
+                        info "发现 openvpn-server@ 模板服务文件，尝试使用"
+                        systemctl enable openvpn-server@server
+                        systemctl restart openvpn-server@server
+                    else
+                        warn "未找到 OpenVPN 服务单元文件，尝试创建并使用基本服务单元"
+                        # 尝试创建一个基本的服务配置
+                        if create_basic_service_unit; then
+                            info "已创建并启用基本服务单元"
+                        else
+                            warn "创建服务单元失败，尝试使用传统方式启动"
+                            # 备用方案：使用service命令
+                            service openvpn start || {
+                                warn "使用 service 命令启动失败，尝试直接运行 openvpn"
+                                nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
+                            }
+                        fi
+                    fi
                 fi
             else
                 # 备用方案：使用service命令
@@ -377,21 +428,37 @@ start_openvpn_service() {
             # 其他系统使用systemd
             if command -v systemctl &> /dev/null; then
                 # 检查不同的服务单元名称
-                if check_service_unit "openvpn@server.service"; then
-                    systemctl enable openvpn@server
-                    systemctl restart openvpn@server
-                elif check_service_unit "openvpn-server@server.service"; then
+                if check_service_unit "openvpn-server@server.service"; then
                     systemctl enable openvpn-server@server
                     systemctl restart openvpn-server@server
+                elif check_service_unit "openvpn@server.service"; then
+                    systemctl enable openvpn@server
+                    systemctl restart openvpn@server
                 elif check_service_unit "openvpn.service"; then
                     systemctl enable openvpn
                     systemctl restart openvpn
                 else
-                    warn "未找到 OpenVPN 服务单元文件，尝试使用传统方式启动"
-                    service openvpn start || {
-                        warn "使用 service 命令启动失败，尝试直接运行 openvpn"
-                        nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
-                    }
+                    # 检查是否有模板服务文件
+                    if [ -f "/usr/lib/systemd/system/openvpn-server@.service" ]; then
+                        info "发现 openvpn-server@ 模板服务文件，尝试使用"
+                        systemctl enable openvpn-server@server
+                        systemctl restart openvpn-server@server
+                    elif [ -f "/usr/lib/systemd/system/openvpn@.service" ]; then
+                        info "发现 openvpn@ 模板服务文件，尝试使用"
+                        systemctl enable openvpn@server
+                        systemctl restart openvpn@server
+                    else
+                        warn "未找到 OpenVPN 服务单元文件，尝试创建并使用基本服务单元"
+                        if create_basic_service_unit; then
+                            info "已创建并启用基本服务单元"
+                        else
+                            warn "创建服务单元失败，尝试使用传统方式启动"
+                            service openvpn start || {
+                                warn "使用 service 命令启动失败，尝试直接运行 openvpn"
+                                nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
+                            }
+                        fi
+                    fi
                 fi
             else
                 # 备用方案：使用service命令
@@ -402,34 +469,6 @@ start_openvpn_service() {
             fi
             ;;
     esac
-    
-    # 创建基本的服务单元文件（如果需要）
-    create_basic_service_unit() {
-        if [ ! -d "/etc/systemd/system" ]; then
-            return 1
-        fi
-        
-        info "创建基本的 OpenVPN 服务单元文件"
-        cat > /etc/systemd/system/openvpn.service <<EOF
-[Unit]
-Description=OpenVPN service
-After=network.target
-
-[Service]
-Type=simple
-ExecStart=/usr/sbin/openvpn --config /etc/openvpn/server.conf
-WorkingDirectory=/etc/openvpn
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-EOF
-        
-        systemctl daemon-reload
-        systemctl enable openvpn
-        systemctl restart openvpn
-        return 0
-    }
     
     # 验证服务是否成功启动
     sleep 2
@@ -479,129 +518,7 @@ get_server_ip() {
 
 get_server_ip
 
-# 获取服务器内网网段
-get_server_network() {
-    info "获取服务器内网网段..."
-    
-    # 方案1：使用route命令获取网段（传统Linux系统）
-    if command -v route &> /dev/null; then
-        SERVER_NETWORK=$(route -n 2>/dev/null | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | grep -v '0\.0\.0\.0' | head -1 | awk '{print $1"/"$3}')
-        
-        # 将子网掩码转换为CIDR格式
-        if [[ -n "$SERVER_NETWORK" ]]; then
-            local network_addr=$(echo $SERVER_NETWORK | cut -d'/' -f1)
-            local netmask=$(echo $SERVER_NETWORK | cut -d'/' -f2)
-            
-            # 转换子网掩码为CIDR
-            case "$netmask" in
-                "255.255.255.0") SERVER_NETWORK="$network_addr/24" ;;
-                "255.255.254.0") SERVER_NETWORK="$network_addr/23" ;;
-                "255.255.252.0") SERVER_NETWORK="$network_addr/22" ;;
-                "255.255.248.0") SERVER_NETWORK="$network_addr/21" ;;
-                "255.255.240.0") SERVER_NETWORK="$network_addr/20" ;;
-                "255.255.0.0")   SERVER_NETWORK="$network_addr/16" ;;
-                "255.0.0.0")     SERVER_NETWORK="$network_addr/8" ;;
-                *) SERVER_NETWORK="$network_addr/24" ;;  # 默认/24
-            esac
-            
-            success "检测到服务器内网网段(route): $SERVER_NETWORK"
-            return 0
-        fi
-    fi
-    
-    # 方案2：使用ip route命令（现代Linux系统）
-    if command -v ip &> /dev/null; then
-        # 获取默认路由接口
-        local default_interface=$(ip route show default 2>/dev/null | head -1 | awk '{print $5}')
-        
-        if [[ -n "$default_interface" ]]; then
-            SERVER_NETWORK=$(ip route show dev "$default_interface" 2>/dev/null | grep -E '192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.' | head -1 | awk '{print $1}' | grep -v '/32')
-            
-            if [[ -n "$SERVER_NETWORK" ]]; then
-                success "检测到服务器内网网段(ip route): $SERVER_NETWORK"
-                return 0
-            fi
-        fi
-        
-        # 备用：直接从路由表获取
-        SERVER_NETWORK=$(ip route show 2>/dev/null | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | grep -v 'default' | head -1 | awk '{print $1}')
-        
-        if [[ -n "$SERVER_NETWORK" ]]; then
-            success "检测到服务器内网网段(ip route table): $SERVER_NETWORK"
-            return 0
-        fi
-    fi
-    
-    # 方案3：使用netstat命令（兼容性方案）
-    if command -v netstat &> /dev/null; then
-        SERVER_NETWORK=$(netstat -rn 2>/dev/null | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1 | awk '{print $1"/"$3}')
-        
-        if [[ -n "$SERVER_NETWORK" ]]; then
-            local network_addr=$(echo $SERVER_NETWORK | cut -d'/' -f1)
-            local netmask=$(echo $SERVER_NETWORK | cut -d'/' -f2)
-            
-            # 转换子网掩码为CIDR
-            case "$netmask" in
-                "255.255.255.0") SERVER_NETWORK="$network_addr/24" ;;
-                "255.255.254.0") SERVER_NETWORK="$network_addr/23" ;;
-                "255.255.252.0") SERVER_NETWORK="$network_addr/22" ;;
-                "255.255.0.0")   SERVER_NETWORK="$network_addr/16" ;;
-                "255.0.0.0")     SERVER_NETWORK="$network_addr/8" ;;
-                *) SERVER_NETWORK="$network_addr/24" ;;
-            esac
-            
-            success "检测到服务器内网网段(netstat): $SERVER_NETWORK"
-            return 0
-        fi
-    fi
-    
-    # 方案4：通过ip addr获取（最后备用方案）
-    if command -v ip &> /dev/null; then
-        SERVER_NETWORK=$(ip addr show 2>/dev/null | grep -E 'inet (192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1 | awk '{print $2}' | cut -d'/' -f1)
-        
-        if [[ -n "$SERVER_NETWORK" ]]; then
-            # 转换为网段格式
-            local network_prefix=$(echo $SERVER_NETWORK | cut -d'.' -f1-3)
-            SERVER_NETWORK="${network_prefix}.0/24"
-            success "检测到服务器内网网段(ip addr): $SERVER_NETWORK"
-            return 0
-        fi
-    fi
-    
-    # 方案5：使用ifconfig命令（传统Unix系统）
-    if command -v ifconfig &> /dev/null; then
-        local interface_info=$(ifconfig 2>/dev/null | grep -E 'inet (192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1)
-        
-        if [[ -n "$interface_info" ]]; then
-            local ip_addr=$(echo "$interface_info" | awk '{print $2}' | cut -d':' -f2)
-            local netmask=$(echo "$interface_info" | awk '{print $4}' | cut -d':' -f2)
-            
-            if [[ -n "$ip_addr" && -n "$netmask" ]]; then
-                local network_prefix=$(echo $ip_addr | cut -d'.' -f1-3)
-                
-                # 根据子网掩码确定网段
-                case "$netmask" in
-                    "255.255.255.0") SERVER_NETWORK="${network_prefix}.0/24" ;;
-                    "255.255.254.0") 
-                        local third_octet=$(echo $ip_addr | cut -d'.' -f3)
-                        local network_third=$((third_octet & 254))
-                        SERVER_NETWORK="$(echo $ip_addr | cut -d'.' -f1-2).${network_third}.0/23" ;;
-                    "255.255.0.0") SERVER_NETWORK="$(echo $ip_addr | cut -d'.' -f1-2).0.0/16" ;;
-                    *) SERVER_NETWORK="${network_prefix}.0/24" ;;
-                esac
-                
-                success "检测到服务器内网网段(ifconfig): $SERVER_NETWORK"
-                return 0
-            fi
-        fi
-    fi
-    
-    warn "无法自动检测服务器内网网段，将使用默认配置"
-    SERVER_NETWORK=""
-    return 1
-}
-
-get_server_network
+# 注意：已移除自动检测内网网段功能，如需要下发特定内网路由，请参考上面的静态路由配置
 
 ##### vpn客户端配置文件（内嵌证书） #####
 info "生成客户端配置文件..."
