@@ -267,7 +267,33 @@ status /etc/openvpn/openvpn-status.log
 EOF
 
 touch openvpn-password.log
-chown openvpn.openvpn * -R
+
+# 检查并创建 openvpn 用户和组
+check_openvpn_user() {
+    info "检查 OpenVPN 用户和组..."
+    
+    # 检查 openvpn 组是否存在
+    if ! getent group openvpn >/dev/null 2>&1; then
+        info "创建 openvpn 组"
+        groupadd -r openvpn
+    fi
+    
+    # 检查 openvpn 用户是否存在
+    if ! getent passwd openvpn >/dev/null 2>&1; then
+        info "创建 openvpn 用户"
+        useradd -r -g openvpn -s /bin/false -d /var/lib/openvpn openvpn
+    fi
+    
+    success "OpenVPN 用户和组检查完成"
+}
+
+check_openvpn_user
+
+# 设置文件所有者和权限
+chown openvpn:openvpn * -R
+chmod 600 *.key *.crt 2>/dev/null || true
+chmod 644 *.conf 2>/dev/null || true
+chmod 755 *.sh 2>/dev/null || true
 
 cat >/etc/openvpn/psw-file <<EOF
 admin vpnpass
@@ -471,11 +497,66 @@ start_openvpn_service() {
     esac
     
     # 验证服务是否成功启动
-    sleep 2
+    sleep 3
     if pgrep -x "openvpn" > /dev/null; then
         success "OpenVPN服务已成功启动"
     else
-        warn "OpenVPN服务可能未正常启动，请检查日志"
+        error "OpenVPN服务启动失败，正在进行诊断..."
+        
+        # 诊断服务状态
+        if command -v systemctl &> /dev/null; then
+            warn "查看服务状态:"
+            systemctl status openvpn-server@server 2>/dev/null || systemctl status openvpn@server 2>/dev/null || systemctl status openvpn 2>/dev/null || true
+            
+            warn "查看服务日志:"
+            journalctl -u openvpn-server@server --no-pager -n 10 2>/dev/null || journalctl -u openvpn@server --no-pager -n 10 2>/dev/null || journalctl -u openvpn --no-pager -n 10 2>/dev/null || true
+        fi
+        
+        # 检查常见问题
+        warn "检查常见问题:"
+        
+        # 检查证书文件
+        if [ ! -f "/etc/openvpn/ca.crt" ]; then
+            error "CA证书文件不存在: /etc/openvpn/ca.crt"
+        fi
+        if [ ! -f "/etc/openvpn/server.crt" ]; then
+            error "服务器证书文件不存在: /etc/openvpn/server.crt"
+        fi
+        if [ ! -f "/etc/openvpn/server.key" ]; then
+            error "服务器私钥文件不存在: /etc/openvpn/server.key"
+        fi
+        if [ ! -f "/etc/openvpn/dh.pem" ]; then
+            error "DH参数文件不存在: /etc/openvpn/dh.pem"
+        fi
+        if [ ! -f "/etc/openvpn/checkpwd.sh" ]; then
+            error "密码验证脚本不存在: /etc/openvpn/checkpwd.sh"
+        fi
+        
+        # 检查用户和组
+        if ! getent passwd openvpn >/dev/null 2>&1; then
+            error "openvpn 用户不存在"
+        fi
+        if ! getent group openvpn >/dev/null 2>&1; then
+            error "openvpn 组不存在"
+        fi
+        
+        # 检查端口占用
+        if netstat -tlnp 2>/dev/null | grep -q ":1194 "; then
+            warn "1194端口已被占用:"
+            netstat -tlnp 2>/dev/null | grep ":1194 " || true
+        fi
+        
+        # 尝试手动启动
+        warn "尝试手动启动 OpenVPN..."
+        nohup openvpn --config /etc/openvpn/server.conf --daemon &>/dev/null &
+        sleep 2
+        
+        if pgrep -x "openvpn" > /dev/null; then
+            success "OpenVPN 已通过手动方式启动"
+        else
+            error "OpenVPN 手动启动也失败，请检查上述问题并手动修复"
+            return 1
+        fi
     fi
 }
 
