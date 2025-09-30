@@ -214,55 +214,58 @@ tar zxf openvpn.tar.gz
 chmod +x checkpwd.sh
 
 ##### openvpn配置文件 #####
+# 为 openvpn-server@.service 模板创建适配的配置文件
 cat >/etc/openvpn/server.conf <<EOF
-user openvpn
-group openvpn
+# 基本设置
+port 1194
+proto tcp
+dev tun
 
-# 选择协议和端口
-proto tcp  # 支持TCP/UDP
-port 1194  # 服务器监听端口
-
-# VPN通道类型
-dev tun    # 支持创建TUN路由IP通道或TAP以太网通道
-
-# 保持连接
-keepalive 10 120  # 保持连接的时间
-max-clients 100  # 设置最大客户端数
-
-# 持久性设置
-persist-key  # 通过keepalive检测超时后，重新启动VPN，不重新读取keys，保留第一次使用的keys
-persist-tun  # 检测超时后，重新启动VPN，一直保持TUN是linkup的。否则网络会先linkdown然后再linkup
-duplicate-cn # 允许多个客户端使用相同的公共证书登录
-
-# 证书和认证设置
+# 证书和密钥文件
 ca ca.crt
 cert server.crt
 key server.key
 dh dh.pem
 
-# 用户名和密码方式登录
-script-security 3
-verify-client-cert none
-username-as-common-name
-auth-user-pass-verify /etc/openvpn/checkpwd.sh via-env
+# 网络配置
+server 10.8.0.0 255.255.255.0
+ifconfig-pool-persist ipp.txt
 
-ifconfig-pool-persist ipp.txt 
-server 10.8.0.0 255.255.255.0  # VPN客户端网段
-push "dhcp-option DNS 223.5.5.5"   # 下发阿里DNS
-push "dhcp-option DNS 8.8.8.8"     # 下发Google DNS作为备用
+# 客户端配置推送
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 223.5.5.5"
+push "dhcp-option DNS 8.8.8.8"
 
-# 下发路由配置
-push "redirect-gateway def1"  # 下发默认路由，所有流量走VPN
 # 静态路由下发参考（如果需要下发特定内网网段路由）
 # push "route 192.168.0.0 255.255.0.0"  # 下发到 192.168.0.0/16 网段的路由
 # push "route 10.0.0.0 255.0.0.0"      # 下发到 10.0.0.0/8 网段的路由
 # push "route 172.16.0.0 255.240.0.0"  # 下发到 172.16.0.0/12 网段的路由
 
+# 客户端配置
+keepalive 10 120
+max-clients 100
+
+# 权限和安全
+user openvpn
+group openvpn
+persist-key
+persist-tun
+duplicate-cn
+
+# 用户名密码认证
+script-security 3
+verify-client-cert none
+username-as-common-name
+auth-user-pass-verify /etc/openvpn/checkpwd.sh via-env
+
+# 加密设置（与 openvpn-server@.service 兼容）
+cipher AES-256-GCM
+ncp-ciphers AES-256-GCM:AES-128-GCM:AES-256-CBC:AES-128-CBC
+
 # 日志设置
 verb 3
-log /etc/openvpn/openvpn.log
-log-append /etc/openvpn/openvpn.log
-status /etc/openvpn/openvpn-status.log
+mute 20
+status-version 2
 
 EOF
 
@@ -288,6 +291,10 @@ check_openvpn_user() {
 }
 
 check_openvpn_user
+
+# 创建 openvpn-server 服务所需的目录
+mkdir -p /run/openvpn-server
+chown openvpn:openvpn /run/openvpn-server
 
 # 设置文件所有者和权限
 chown openvpn:openvpn * -R
@@ -425,6 +432,12 @@ start_openvpn_service() {
                     # 检查是否有模板服务文件
                     if [ -f "/usr/lib/systemd/system/openvpn-server@.service" ]; then
                         info "发现 openvpn-server@ 模板服务文件，尝试使用"
+                        # 确保配置文件路径正确
+                        if [ ! -f "/etc/openvpn/server/server.conf" ]; then
+                            mkdir -p /etc/openvpn/server
+                            cp /etc/openvpn/server.conf /etc/openvpn/server/server.conf
+                            chown openvpn:openvpn /etc/openvpn/server/server.conf
+                        fi
                         systemctl enable openvpn-server@server
                         systemctl restart openvpn-server@server
                     else
@@ -467,6 +480,12 @@ start_openvpn_service() {
                     # 检查是否有模板服务文件
                     if [ -f "/usr/lib/systemd/system/openvpn-server@.service" ]; then
                         info "发现 openvpn-server@ 模板服务文件，尝试使用"
+                        # 确保配置文件路径正确
+                        if [ ! -f "/etc/openvpn/server/server.conf" ]; then
+                            mkdir -p /etc/openvpn/server
+                            cp /etc/openvpn/server.conf /etc/openvpn/server/server.conf
+                            chown openvpn:openvpn /etc/openvpn/server/server.conf
+                        fi
                         systemctl enable openvpn-server@server
                         systemctl restart openvpn-server@server
                     elif [ -f "/usr/lib/systemd/system/openvpn@.service" ]; then
