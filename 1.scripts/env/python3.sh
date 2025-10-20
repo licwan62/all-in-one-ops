@@ -4,8 +4,9 @@
 # @Gitee: https://gitee.com/attacker
 # @email: admin@attacker.club
 # @Date: 2022-11-10 14:19:49
- # @LastEditTime: 2025-10-20 23:02:49
-# @Description:
+# @LastEditTime: 2025-10-20 23:02:49
+# @Description: Python3源码编译安装脚本
+# @支持系统: RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux 2/Amazon Linux 2023/Debian/Ubuntu
 ###
 # curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/python3.sh |bash
 
@@ -57,28 +58,47 @@ for url in "${websites[@]}"; do
     fi
 done
 
-# 检测并安装依赖
+# 检测并安装编译依赖（仅安装系统库，不安装Python相关包）
 detect_and_install_deps() {
     if command -v apt &> /dev/null; then
-        # Debian/Ubuntu系列
+        # Debian/Ubuntu系列 - 仅安装编译所需的开发库
+        echo "检测到APT包管理器（Debian/Ubuntu系统）"
         apt update
-        apt install -y python3-dev python3-ldap libldap2-dev \
-            libffi-dev libxml2-dev libxslt-dev \
-            zlib1g-dev libbz2-dev libexpat1-dev libreadline-dev \
-            libjpeg-dev libpng-dev libtiff-dev libwebp-dev \
-            libssl-dev python3-pip gcc
+        apt install -y build-essential gcc make wget \
+            libffi-dev libssl-dev zlib1g-dev \
+            libbz2-dev libreadline-dev libsqlite3-dev \
+            libncurses5-dev libncursesw5-dev \
+            xz-utils tk-dev libxml2-dev libxslt-dev \
+            liblzma-dev libgdbm-dev libnss3-dev \
+            libldap2-dev libsasl2-dev \
+            libjpeg-dev libpng-dev libtiff-dev libwebp-dev
     elif command -v yum &> /dev/null; then
-        # CentOS/RHEL系列
-        yum install -y python3-devel python3-ldap openldap-devel \
-            libffi-devel libxml2-devel libxslt-devel \
-            bzip2-devel expat-devel readline-devel \
-            libjpeg-devel libpng-devel libtiff-devel libwebp-devel \
-            openssl-devel openssl11 openssl11-devel gcc
+        # RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux系列 - 仅安装编译所需的开发库
+        echo "检测到YUM/DNF包管理器（RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux系统）"
         
-        export CFLAGS=$(pkg-config --cflags openssl11)
-        export LDFLAGS=$(pkg-config --libs openssl11)
+        # 检测系统版本，针对性安装EPEL和OpenSSL
+        if [ -f /etc/os-release ]; then
+            . /etc/os-release
+            echo "系统: $NAME $VERSION_ID"
+            
+            # CentOS/RHEL 7需要特殊处理OpenSSL
+            if [[ "$VERSION_ID" =~ ^7 ]]; then
+                echo "检测到CentOS/RHEL 7，安装EPEL和OpenSSL 1.1..."
+                yum install -y epel-release
+                yum install -y openssl11 openssl11-devel
+            fi
+        fi
+        
+        yum install -y gcc make gcc-c++ wget \
+            libffi-devel openssl-devel zlib-devel \
+            bzip2-devel readline-devel sqlite-devel \
+            ncurses-devel xz-devel tk-devel \
+            libxml2-devel libxslt-devel gdbm-devel \
+            openldap-devel cyrus-sasl-devel \
+            libjpeg-devel libpng-devel libtiff-devel libwebp-devel
     else
-        echo "无法识别系统包管理器，请手动安装依赖。"
+        echo "错误：无法识别系统包管理器（仅支持APT或YUM/DNF）"
+        echo "支持的系统：RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux/Debian/Ubuntu"
         exit 1
     fi
 }
@@ -115,8 +135,29 @@ else
 
     tar xf "Python-$latest_version.tar.xz"
     cd "Python-$latest_version"
-    ./configure --prefix=/usr/local/python3
-    make -j 2
+    
+    # 配置编译选项（针对不同系统的OpenSSL支持）
+    if command -v yum &> /dev/null; then
+        # RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux系统
+        if [ -d "/usr/include/openssl11" ] || [ -d "/usr/lib64/openssl11" ]; then
+            echo "检测到OpenSSL 1.1（CentOS/RHEL 7），配置Python使用OpenSSL 1.1编译..."
+            export CFLAGS="-I/usr/include/openssl11"
+            export LDFLAGS="-L/usr/lib64/openssl11 -Wl,-rpath,/usr/lib64/openssl11"
+            ./configure --prefix=/usr/local/python3 \
+                --with-openssl=/usr \
+                --with-openssl-rpath=auto \
+                --enable-optimizations
+        else
+            echo "使用系统默认OpenSSL编译（Rocky/AlmaLinux/Amazon Linux）..."
+            ./configure --prefix=/usr/local/python3 --enable-optimizations
+        fi
+    else
+        # Debian/Ubuntu系统
+        echo "配置Python编译（Debian/Ubuntu）..."
+        ./configure --prefix=/usr/local/python3 --enable-optimizations
+    fi
+    
+    make -j $(nproc 2>/dev/null || echo 2)
     make install
     cd ..
 

@@ -1,10 +1,4 @@
 #!/bin/bash
-###
-# @Author: admin@attacker.club
-# @Date: 2022-09-14 21:38:54
-# @LastEditTime: 2025-09-09 18:51:06
-# @Description:
-###
 
 dataDir="/opt/docker-data/mysql"
 yum remove mariadb* -y # 卸载mariadb
@@ -17,5 +11,5 @@ docker run \
     -d -p 3306:3306 --name mysql \
     -v $dataDir:/var/lib/mysql \
     -e MYSQL_ROOT_PASSWORD=$password \
-    registry.cn-hangzhou.aliyuncs.com/lghost/mysql:8
+    mysql:8
 echo "passwod: $password" >mysql.txt
