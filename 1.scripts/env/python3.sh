@@ -4,10 +4,10 @@
 # @Gitee: https://gitee.com/attacker
 # @email: admin@attacker.club
 # @Date: 2022-11-10 14:19:49
-# @LastEditTime: 2025-09-05 10:07:20
+ # @LastEditTime: 2025-10-20 23:02:49
 # @Description:
 ###
-# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env |bash
+# curl -s https://gitee.com/attacker/All-In-One-Ops/raw/master/1.scripts/env/python3.sh |bash
 
 # 判断是否为中国地区
 is_china() {
@@ -22,10 +22,18 @@ is_china() {
 select_country() {
     if is_china; then
         echo "检测在中国地区，将使用国内镜像源。"
-        python_repository="https://repo.huaweicloud.com/python"
+        # 定义国内多个镜像源（按优先级排序）
+        china_mirrors=(
+            "https://repo.huaweicloud.com/python"
+            "https://mirrors.aliyun.com/python-release/source"
+            "https://mirrors.tuna.tsinghua.edu.cn/python"
+            "https://mirrors.ustc.edu.cn/python"
+            "https://www.python.org/ftp/python"
+        )
+        python_repositories=("${china_mirrors[@]}")
     else
         echo "检测不在中国地区，将使用官方镜像源。"
-        python_repository="https://www.python.org/ftp/python"
+        python_repositories=("https://www.python.org/ftp/python")
     fi
 }
 
@@ -83,9 +91,24 @@ else
 
     if [ ! -f "Python-$latest_version.tar.xz" ]; then
         select_country
-        wget -c "$python_repository/$latest_version/Python-$latest_version.tar.xz"
-        if [ $? != 0 ]; then
-            echo "下载失败 !!!"
+        
+        # 尝试从多个镜像源下载
+        download_success=false
+        for mirror in "${python_repositories[@]}"; do
+            echo "尝试从镜像源下载: $mirror"
+            wget -c "$mirror/$latest_version/Python-$latest_version.tar.xz"
+            if [ $? -eq 0 ]; then
+                echo "下载成功！"
+                download_success=true
+                break
+            else
+                echo "从 $mirror 下载失败，尝试下一个镜像源..."
+                rm -f "Python-$latest_version.tar.xz"  # 清理可能的不完整文件
+            fi
+        done
+        
+        if [ "$download_success" = false ]; then
+            echo "所有镜像源下载失败！请检查网络或手动下载 Python-$latest_version.tar.xz"
             exit 1
         fi
     fi
