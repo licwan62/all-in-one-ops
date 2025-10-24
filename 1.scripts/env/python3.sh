@@ -141,23 +141,46 @@ else
         # RHEL/CentOS/Rocky/AlmaLinux/Amazon Linux系统
         if [ -d "/usr/include/openssl11" ] || [ -d "/usr/lib64/openssl11" ]; then
             echo "检测到OpenSSL 1.1（CentOS/RHEL 7），配置Python使用OpenSSL 1.1编译..."
-            export CFLAGS="-I/usr/include/openssl11"
+            export CFLAGS="-I/usr/include/openssl11 -fPIC"
             export LDFLAGS="-L/usr/lib64/openssl11 -Wl,-rpath,/usr/lib64/openssl11"
             ./configure --prefix=/usr/local/python3 \
                 --with-openssl=/usr \
                 --with-openssl-rpath=auto \
-                --enable-optimizations
+                --without-pymalloc \
+                --disable-optimizations \
+                --disable-shared
         else
             echo "使用系统默认OpenSSL编译（Rocky/AlmaLinux/Amazon Linux）..."
-            ./configure --prefix=/usr/local/python3 --enable-optimizations
+            ./configure --prefix=/usr/local/python3 \
+                --without-pymalloc \
+                --disable-optimizations \
+                --disable-shared
         fi
     else
         # Debian/Ubuntu系统
         echo "配置Python编译（Debian/Ubuntu）..."
-        ./configure --prefix=/usr/local/python3 --enable-optimizations
+        ./configure --prefix=/usr/local/python3 \
+            --without-pymalloc \
+            --disable-optimizations \
+            --disable-shared
     fi
     
-    make -j $(nproc 2>/dev/null || echo 2)
+    # 编译Python（添加错误处理）
+    echo "开始编译Python..."
+    if ! make -j $(nproc 2>/dev/null || echo 2) 2>&1 | tee make.log; then
+        echo "编译失败，查看详细错误信息:"
+        tail -20 make.log
+        echo "尝试使用单线程编译..."
+        make clean
+        if ! make 2>&1 | tee make.log; then
+            echo "单线程编译也失败了，请检查系统依赖"
+            tail -20 make.log
+            exit 1
+        fi
+    fi
+    
+    # 安装Python
+    echo "安装Python..."
     make install
     cd ..
 
