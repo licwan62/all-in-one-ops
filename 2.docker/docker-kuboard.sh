@@ -4,8 +4,10 @@
 # @Gitee: https://gitee.com/attacker
 # @email: admin@attacker.club
 # @Date: 2025-09-06 11:43:23
-# @LastEditTime: 2025-09-25 17:57:37
+# @LastEditTime: 2025-10-25 13:45:57
 # @Description: 
+# wget https://gitee.com/attacker/All-In-One-Ops/raw/master/2.docker/docker-kuboard.sh
+# bash 
 ###
 
 current_ip=$(hostname -I | awk '{print $1}')
